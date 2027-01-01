@@ -318,7 +318,7 @@ dukkan_yazi = Text(position=window.bottom_left + Vec2(.02, .26), scale=1)
 fps_yazi = Text(position=window.top_right + Vec2(-.16, -.02), scale=1.1)
 orta_yazi = Text(position=(0, .2), origin=(0, 0), scale=2)
 kirmizi = Entity(parent=camera.ui, model='quad', scale=(2, 1), color=color.rgba(1, 0, 0, 0), z=1)
-Text('Sol tık: ateş | Sağ tık: nişan | R: doldur | C: eğil | V: karambit | G: bomba | 1-4: silah | H: can | N: dalga | M: menü | ESC: duraklat',
+Text('Sol tık: ateş | Sağ tık: nişan | R: doldur | C: eğil | V: karambit | G: bomba | B: mağaza | 1-4: silah | H: can | N: dalga | M: menü | ESC: duraklat',
      position=(0, -.47), origin=(0, 0), scale=.8)
 
 
@@ -473,7 +473,21 @@ class Zombi(Entity):
         isabet_alani(self.govde, (.38, .55, .23), (0, .28, 0), 'govde')
         birlestir(self.govde, [(GOMLEK, (.38, .52, .23), (0, .27, 0)), (BOT, (.39, .07, .25), (0, .01, 0)),
                                (KAN, (.13, .1, .02), (-.07, .38, -.12)), (KAN, (.09, .06, .02), (.06, .17, -.12)),
-                               (CILT, (.11, .1, .11), (0, .56, 0))])
+                               (CILT, (.11, .1, .11), (0, .56, 0))] + [
+            ('#2a2a2a', (.15, .035, .24), (0, .53, 0)),                                    # yaka
+            (CILT, (.1, .13, .012), (.1, .3, -.118)),                                      # yırtıktan görünen ten
+            ('#e8dfc4', (.085, .012, .008), (.1, .33, -.125)), ('#e8dfc4', (.085, .012, .008), (.1, .3, -.125)),
+            ('#e8dfc4', (.085, .012, .008), (.1, .27, -.125)),                             # kaburgalar
+            ('#d4af37', (.06, .045, .012), (0, .01, -.128)),                               # toka
+            (BOT, (.09, .1, .03), (-.11, .2, -.125)),                                      # cep
+            (KAN, (.04, .16, .012), (-.1, .27, -.122)), (KAN, (.025, .07, .012), (.03, .42, -.12)),
+            ('#1d2b26', (.12, .018, .01), (-.06, .11, -.12)), ('#1d2b26', (.018, .11, .01), (.15, .14, -.12))]
+            + ([('#55606b', (.34, .3, .04), (0, .34, -.13)), ('#8b96a3', (.34, .025, .05), (0, .49, -.13)),
+                ('#55606b', (.17, .1, .26), (.25, .52, 0)), ('#55606b', (.17, .1, .26), (-.25, .52, 0))]
+               if self.tur == 'tank' else [])
+            + ([(c, o, (x * yon, y, z)) for yon in (-1, 1) for c, o, x, y, z in
+                (('#2b0d0d', (.16, .09, .26), .25, .52, 0), ('#e8dfc4', (.035, .12, .035), .28, .61, 0),
+                 ('#e8dfc4', (.03, .08, .03), .22, .59, .06))] if self.tur == 'patron' else []))
 
         self.kafa = eklem(self.govde, (0, .6, 0))
         isabet_alani(self.kafa, (.27, .3, .27), (0, .13, 0), 'kafa')
@@ -482,11 +496,26 @@ class Zombi(Entity):
         for x in (-.05, .05):
             yuz += [('#170d0a', (.065, .055, .02), (x, .145, -.116)), ('#f4ff5a', .03, (x, .145, -.13))]
         yuz += [('#d8c98c', (.015, .022, .01), (i * .02, .064, -.128)) for i in range(-2, 3)]
+        yuz += [(CILT, (.045, .07, .05), (0, .108, -.127)),                                # burun
+                (CILT, (.03, .075, .05), (.133, .13, 0)), (CILT, (.03, .075, .05), (-.133, .13, 0)),  # kulaklar
+                ('#5d7a4c', (.075, .025, .012), (-.055, .19, -.14)), ('#5d7a4c', (.075, .025, .012), (.055, .19, -.14)),
+                (KAN, (.018, .06, .008), (.03, .018, -.13)), (KAN, (.07, .025, .06), (-.06, .268, -.03)),
+                ('#d8c98c', (.014, .018, .01), (-.025, .036, -.126)), ('#d8c98c', (.014, .018, .01), (.02, .036, -.126))]
+        yuz += [('#241c14', (.035, .05, .035), (x, .275, z)) for x, z in
+                ((-.08, .06), (-.02, .08), (.05, .05), (.09, -.02), (.01, -.06), (-.09, -.04))]      # saç tutamları
+        if self.tur == 'silahli':      # miğfer
+            yuz += [('#3a4a2a', (.29, .09, .29), (0, .265, 0)), ('#2a361e', (.31, .025, .31), (0, .22, 0))]
+        elif self.tur == 'kosucu':     # kapüşon
+            yuz += [('#6e2d17', (.28, .06, .27), (0, .275, .02)), ('#6e2d17', (.28, .27, .05), (0, .14, .14))]
+        elif self.tur == 'patron':     # boynuzlar
+            for yon in (-1, 1):
+                yuz += [('#e8dfc4', (.05, .11, .05), (.1 * yon, .31, 0)), ('#e8dfc4', (.035, .08, .035), (.135 * yon, .38, -.01))]
         birlestir(self.kafa, yuz)
 
         for yon, ad in ((-1, 'r'), (1, 'l')):
             omuz = eklem(self.govde, (.25 * yon, .48, 0))
-            birlestir(omuz, [(GOMLEK, (.12, .3, .12), (0, -.13, 0))])
+            birlestir(omuz, [(GOMLEK, (.12, .3, .12), (0, -.13, 0)), (GOMLEK, (.14, .07, .14), (0, -.01, 0)),
+                             ('#1d2b26', (.128, .03, .128), (0, -.25, 0)), (KAN, (.05, .06, .008), (0, -.15, -.062))])
             dirsek = eklem(omuz, (0, -.28, 0))
             kol = [(CILT, (.095, .27, .095), (0, -.13, 0)), (CILT, (.09, .1, .08), (0, -.31, 0))]
             if ad == 'l':        # kol saati
@@ -495,6 +524,9 @@ class Zombi(Entity):
             elif self.silahli:
                 kol += [('#1b1c20', (.05, .08, .14), (0, -.33, .02)), ('#6b727c', (.06, .26, .075), (0, -.42, -.05)),
                         ('#111111', (.03, .04, .03), (0, -.56, -.05))]
+            kol += [(CILT, (.018, .07, .022), (x, -.385, -.02)) for x in (-.03, 0, .03)]    # parmaklar
+            kol += [(CILT, (.022, .05, .022), (-.055 * yon, -.33, -.02)),
+                    (KAN, (.05, .035, .008), (0, -.08, -.05)), ('#d8c98c', (.02, .012, .02), (-.03, -.42, -.02))]
             birlestir(dirsek, kol)
             setattr(self, 'omuz_' + ad, omuz)
             setattr(self, 'dirsek_' + ad, dirsek)
@@ -507,7 +539,10 @@ class Zombi(Entity):
             kalca = eklem(self, (.11 * yon, .95, 0))
             isabet_alani(kalca, (.16, .9, .16), (0, -.45, 0), 'govde')
             birlestir(kalca, [(PANT, (.15, .48, .15), (0, -.23, 0)), (PANT, (.125, .42, .125), (0, -.66, 0)),
-                              (BOT, (.15, .11, .26), (0, -.89, -.05))])
+                              (BOT, (.15, .11, .26), (0, -.89, -.05)),
+                              ('#0f0b08', (.165, .03, .28), (0, -.937, -.05)), ('#8d949e', (.07, .012, .012), (0, -.832, -.14)),
+                              ('#8d949e', (.07, .012, .012), (0, -.832, -.1)), ('#252c45', (.1, .09, .012), (0, -.47, -.078)),
+                              (CILT, (.06, .045, .012), (0, -.6, -.066)), (KAN, (.05, .11, .008), (.03 * yon, -.25, -.078))])
             setattr(self, 'kalca_r' if yon < 0 else 'kalca_l', kalca)
 
         self.durum, self.t, self.adim = 'cik', 0, 0
@@ -611,7 +646,7 @@ class Zombi(Entity):
             Parca(nokta, renk('#a01010'))
         ses('vur')
         self.can -= miktar
-        suzulen(f'-{miktar}', nokta, color.yellow if oyun.vurus_tipi == 'kafa' else color.white)
+        suzulen(f'-{miktar:g}', nokta, color.yellow if oyun.vurus_tipi == 'kafa' else color.white)
         if self.can > 0:
             return
         oyun.para += self.odul
@@ -731,7 +766,7 @@ class Ganimet(Entity):
         alindi = distance_xz(self.position, player.position) < 1.6
         if alindi:
             if self.tur == 'can':
-                oyun.can = min(100, oyun.can + 25)
+                oyun.can = min(oyun.maks_can, oyun.can + 25)
                 yazi_ucur('+25 CAN', color.lime)
             elif self.tur == 'bomba':
                 oyun.bomba += 1
@@ -743,6 +778,109 @@ class Ganimet(Entity):
             oyun.ganimetler.remove(self)
             destroy(self)
 
+
+# ---------------- DETAYLI MODELLER ----------------
+METAL, KOYU, DERI, TEN = '#8d949e', '#141416', '#3a2a20', '#c99572'
+
+
+def el(x, y, z):
+    """Silahı tutan el ve kol."""
+    parcalar = [(TEN, (.15, .11, .12), (x, y, z)), ('#2f3b2f', (.14, .13, .3), (x + .04, y - .07, z - .2))]
+    return parcalar + [(TEN, (.04, .03, .14), (x - .08, y + .045 - i * .036, z + .02)) for i in range(3)]
+
+
+def tirtik(y, z, adet, aralik, genislik, renk_=KOYU):
+    return [(renk_, (genislik, .018, .018), (0, y, z + i * aralik)) for i in range(adet)]
+
+
+SILAH_DETAY = [
+    # tabanca
+    tirtik(.082, -.24, 5, .03, .136) + el(.02, -.17, -.14) + [
+        (METAL, (.02, .05, .03), (0, .1, .22)), (KOYU, (.07, .04, .03), (0, .095, -.24)),
+        (KOYU, (.03, .02, .14), (0, -.14, .02)), (METAL, (.02, .06, .02), (0, -.1, -.02)),
+        (METAL, (.134, .03, .12), (0, .02, .03)), (KOYU, (.09, .09, .04), (0, .03, .58)),
+        (METAL, (.12, .035, .15), (0, -.33, -.19))],
+    # pompalı
+    tirtik(-.13, .3, 6, .04, .155) + el(.01, -.17, -.3) + [
+        (METAL, (.05, .05, .6), (0, -.03, .52)), (KOYU, (.11, .11, .05), (0, .03, .88)),
+        (METAL, (.02, .04, .02), (0, .095, .84)), (METAL, (.146, .05, .18), (0, .02, -.08)),
+        (KOYU, (.03, .02, .16), (0, -.11, -.1)), (KOYU, (.13, .2, .04), (0, -.07, -.66))]
+    + [('#c62828', (.02, .04, .03), (-.08, -.03, -.2 + i * .05)) for i in range(4)],
+    # makineli
+    tirtik(.105, -.25, 11, .045, .06) + el(.01, -.17, -.24) + [
+        (KOYU, (.09, .09, .22), (0, .03, .78)), (METAL, (.03, .09, .03), (0, .11, .62)),
+        (KOYU, (.09, .1, .04), (0, .16, -.06)), ('#ff3030', (.012, .012, .012), (0, .18, -.085)),
+        (METAL, (.104, .03, .156), (0, -.42, .1)), (KOYU, (.09, .16, .06), (0, -.15, -.17)),
+        ('#3f5a3a', (.13, .09, .22), (0, -.02, .42))]
+    + [(KOYU, (.076, .018, .02), (0, .03, .4 + i * .05)) for i in range(5)],
+    # keskin
+    el(.01, -.14, -.25) + [
+        (KOYU, (.12, .12, .07), (0, .16, .24)), (KOYU, (.11, .11, .06), (0, .16, -.23)),
+        ('#3fc8ff', (.08, .08, .008), (0, .16, .279)), (METAL, (.03, .07, .04), (0, .09, .1)),
+        (METAL, (.03, .07, .04), (0, .09, -.1)), (METAL, (.16, .025, .025), (.1, .02, -.12)),
+        (KOYU, (.04, .04, .04), (.18, .02, -.12)), (KOYU, (.08, .08, .14), (0, .03, 1.24)),
+        (METAL, (.018, .22, .018), (-.06, -.1, .42)), (METAL, (.018, .22, .018), (.06, -.1, .42)),
+        (DERI, (.13, .05, .2), (0, .02, -.48))],
+]
+for gorunum, detay in zip(gorunumler, SILAH_DETAY):
+    birlestir(gorunum, detay)
+
+
+def harita_detaylari():
+    """Süs nesneleri tek modelde toplanır, FPS neredeyse etkilenmez."""
+    r = random.Random(7)              # her açılışta aynı harita
+    p = []
+    # duvarların arkasında yıkık binalar
+    binalar = [(x, 49, 7) for x in range(-24, 25, 8)] + [(x, z, 5) for x in (-23, 23) for z in (-2, 9, 20, 31, 41)]
+    for x, z, gen in binalar:
+        h = r.uniform(11, 20)
+        p.append((r.choice(['#4b4f5c', '#5c5048', '#3f4a48']), (gen, h, 5), (x, h / 2, z)))
+        p.append(('#2b2b30', (gen * .5, 1.4, 3), (x + r.uniform(-1, 1), h + .7, z)))
+        for kat in range(9, int(h) - 1, 2):
+            for i in range(-1, 2):
+                isik = r.choice(['#14161c', '#14161c', '#ffd86b'])
+                if abs(x) < 20 or z > 45:
+                    on = (x + i * gen * .28, kat, z - 2.55) if z > 45 else (x - 2.55 * (1 if x > 0 else -1), kat, z + i * 1.4)
+                    p.append((isik, (.9, 1.1, .1) if z > 45 else (.1, 1.1, .9), on))
+    # duvar üstü dikenli tel direkleri
+    for z in range(-9, 40, 4):
+        for x in (-17, 17):
+            p += [('#333333', (.15, 1, .15), (x, 7.5, z)), ('#777777', (.04, .04, 4), (x, 7.9, z + 2)),
+                  ('#777777', (.04, .04, 4), (x, 7.5, z + 2))]
+    # sokak lambaları
+    for x, z in ((-15.6, 4), (15.6, 4), (-15.6, 24), (15.6, 24)):
+        yon = 1 if x < 0 else -1
+        p += [('#2b2b30', (.2, 5, .2), (x, 2.5, z)), ('#2b2b30', (1.2, .15, .15), (x + .55 * yon, 5, z)),
+              ('#fff1a8', (.45, .18, .35), (x + 1.1 * yon, 4.88, z))]
+    # ölü ağaçlar
+    for x, z in ((-15, 16), (15, 10), (-15, 33), (15, 36), (-14.5, -6), (14.5, -6)):
+        p.append(('#3d2b1f', (.4, 3.2, .4), (x, 1.6, z)))
+        for dx, dy, dz in ((-.6, 2.4, 0), (.7, 3, .2), (0, 3.4, -.5), (.3, 2, .6)):
+            p += [('#3d2b1f', (abs(dx) + .16, .16, abs(dz) + .16), (x + dx / 2, dy, z + dz / 2)),
+                  ('#3d2b1f', (.13, .7, .13), (x + dx, dy + .35, z + dz))]
+    # yerde çizgiler, moloz, kan izleri (zemin yüzeyi y=0)
+    p += [('#d9c75a', (.18, .012, 1.4), (x, .006, z)) for x in (-6, 6) for z in range(6, 38, 3)]
+    for _ in range(140):
+        b = r.uniform(.06, .24)
+        p.append((r.choice(['#6b6258', '#4f473f', '#7d7468']), (b, b * .5, b), (r.uniform(-15, 15), b * .25, r.uniform(-8, 38))))
+    p += [('#5e0d0d', (r.uniform(.3, 1.3), .008, r.uniform(.3, 1.1)), (r.uniform(-13, 13), .004 + i * .0003, r.uniform(7, 36)))
+          for i in range(22)]
+    # hurda arabalar
+    for x, z, govde_renk in ((-14.4, 8, '#8a2f2a'), (14.4, 19, '#2f5a8a'), (-14.4, 25, '#6b6b55')):
+        p += [(govde_renk, (2, .6, 4), (x, .7, z)), (govde_renk, (1.8, .6, 1.9), (x, 1.3, z + .2)),
+              ('#9fd4e8', (1.6, .42, .05), (x, 1.32, z - .77)), ('#9fd4e8', (.05, .4, 1.5), (x - .91, 1.33, z + .2)),
+              ('#9fd4e8', (.05, .4, 1.5), (x + .91, 1.33, z + .2)), ('#fff1a8', (.35, .18, .05), (x - .65, .75, z - 2.02)),
+              ('#fff1a8', (.35, .18, .05), (x + .65, .75, z - 2.02)), ('#c01515', (.35, .18, .05), (x - .65, .75, z + 2.02)),
+              ('#c01515', (.35, .18, .05), (x + .65, .75, z + 2.02)), ('#55555c', (2.08, .18, .2), (x, .48, z - 2.05))]
+        for dx in (-1, 1):
+            for dz in (-1.3, 1.3):
+                p += [('#111111', (.3, .75, .75), (x + dx, .38, z + dz)), ('#8d949e', (.32, .32, .32), (x + dx, .38, z + dz))]
+        engel = Entity(position=(x, .8, z), scale=(2.1, 1.6, 4.1))
+        engel.collider = BoxCollider(engel, size=Vec3(1, 1, 1))
+    birlestir(scene, p)
+
+
+harita_detaylari()
 
 variller = [Varil(x, z) for x, z in [(-8, 12), (7, 15), (-2, 24), (3, 25), (11, 27)]]
 
@@ -868,8 +1006,10 @@ class Oyun(Entity):
             z.kaldir()
         player.position = (0, 0, 0)
         self.can, self.para, self.oldurulen, self.dalga = 100, 0, 0, 0
+        self.maks_can = 100
+        self.seviye = {g[0]: 0 for g in GELISTIRMELER}
         self.sahip = {0}
-        self.mermiler = [w[3] for w in SILAHLAR]
+        self.mermiler = [self.sarjor(i) for i in range(len(SILAHLAR))]
         self.kusan(0)
         self.sira = []
         self.mola, self.cikis = 4, 0
@@ -903,15 +1043,19 @@ class Oyun(Entity):
             yazi_ucur(f'{ad} alındı!', color.yellow)
         self.kusan(i)
 
+    def sarjor(self, i):
+        return int(round(SILAHLAR[i][3] * (1 + .25 * self.seviye['sarjor'])))
+
     def can_al(self):
-        if self.can < 100 and self.para >= 200:
+        if self.can < self.maks_can and self.para >= 200:
             self.para -= 200
-            self.can = min(100, self.can + 50)
+            self.can = min(self.maks_can, self.can + 50)
             yazi_ucur('+50 CAN', color.lime)
 
     def hasar_al(self, miktar):
         if self.bitti:
             return
+        miktar = max(1, round(miktar * (1 - .12 * self.seviye['zirh'])))
         self.can -= miktar
         anim.sarsinti_baslat(.25, min(.06 + miktar * .004, .18))
         kirmizi.alpha = .45
@@ -997,9 +1141,9 @@ class Oyun(Entity):
                 self.bomba += 1
 
         yaz(durum_yazi, f'CAN: {self.can}\nPARA: {self.para}$\nLEŞ: {self.oldurulen}\nBOMBA [G]: {self.bomba}\nREKOR DALGA: {self.rekor}')
-        durum = 'DOLDURULUYOR' if self.dolduruyor else f'{self.mermiler[self.secili]}/{w[3]}'
+        durum = 'DOLDURULUYOR' if self.dolduruyor else f'{self.mermiler[self.secili]}/{self.sarjor(self.secili)}'
         yaz(mermi_yazi, f'{w[0]}: {durum}')
-        satirlar = ['DÜKKAN']
+        satirlar = ['[B] MAĞAZAYI AÇ']
         for i, s in enumerate(SILAHLAR):
             etiket = 'SEÇİLİ' if i == self.secili else 'sende' if i in self.sahip else f'{s[1]}$'
             satirlar.append(f'[{i + 1}] {s[0]} - {etiket}')
@@ -1008,14 +1152,14 @@ class Oyun(Entity):
 
     def doldur(self):
         w = SILAHLAR[self.secili]
-        if self.bitti or self.dolduruyor or self.mermiler[self.secili] == w[3]:
+        if self.bitti or self.dolduruyor or self.mermiler[self.secili] >= self.sarjor(self.secili):
             return
         self.dolduruyor = True
-        invoke(self.doldu, self.no, delay=w[5])
+        invoke(self.doldu, self.no, delay=w[5] * .85 ** self.seviye['doldurma'])
 
     def doldu(self, no):
         if no == self.no:
-            self.mermiler[self.secili] = SILAHLAR[self.secili][3]
+            self.mermiler[self.secili] = self.sarjor(self.secili)
             self.dolduruyor = False
 
     def les_kombosu(self):
@@ -1034,7 +1178,7 @@ class Oyun(Entity):
         if self.bicak_seri and self.bicak_seri % 3 == 0:
             adlar.append('KASAP (+20 can)')
             odul += 200
-            self.can = min(100, self.can + 20)
+            self.can = min(self.maks_can, self.can + 20)
         if odul:
             self.para += odul
             duyuru.text = f'{" + ".join(adlar)}  +{odul}$'   # eskisinin yerine yazılır
@@ -1080,7 +1224,7 @@ class Oyun(Entity):
         for _ in range(10):
             Parca(nokta, renk('#c01515'))
         self.vurus_tipi = 'bicak'
-        z.hasar(8, nokta)                 # tank ve patron birden fazla kesik ister
+        z.hasar(8 + 4 * self.seviye['bicak'], nokta)                 # tank ve patron birden fazla kesik ister
         if z.olu:
             self.para += 50
             yazi_ucur('KARAMBİT! +50$', color.red)
@@ -1094,6 +1238,7 @@ class Oyun(Entity):
             self.doldur()
             return
         self.mermiler[self.secili] -= 1
+        guc *= 1 + .5 * self.seviye['hasar']
         self.bekleme = ara
         if silah_sesi:
             silah_sesi.stop(destroy=False)
@@ -1172,6 +1317,190 @@ class Oyun(Entity):
             self.mola = .01
 
 
+# ---------------- MAĞAZA ----------------
+# anahtar, ad, açıklama, ilk fiyat, en fazla seviye
+GELISTIRMELER = [
+    ('hasar', 'Güçlü Mermi', 'hasar +%50', 500, 4),
+    ('sarjor', 'Büyük Şarjör', 'mermi +%25', 350, 4),
+    ('doldurma', 'Hızlı El', 'doldurma %15 hızlı', 300, 4),
+    ('maks', 'Dayanıklılık', 'en fazla can +25', 400, 4),
+    ('zirh', 'Çelik Yelek', 'alınan hasar -%12', 450, 4),
+    ('bicak', 'Bıçak Ustası', 'karambit hasarı +4', 400, 3),
+]
+
+
+def para_sesi():
+    if ursfx:
+        ursfx([(0, .6), (.04, .5), (.08, .7), (.14, .3), (.2, 0)], volume=.4, wave='sine', pitch=16, speed=1.4)
+
+
+class Magaza:
+    def __init__(self):
+        self.acik = False
+        self.parcalar = []
+        self.kartlar = []
+        self.arka = self.kutu((2.4, 1.2), (0, 0), color.rgba(.03, .04, .07, .98), -1)
+        self.yazi('SİLAH DÜKKÂNI', (0, .43), 2.4, color.gold)
+        self.para_yazi = self.yazi('', (0, .355), 1.4, color.lime)
+        for x, baslik in ((-.57, 'SİLAHLAR'), (0, 'GELİŞTİRMELER'), (.57, 'MALZEME')):
+            self.yazi(baslik, (x, .285), 1.1, color.orange)
+        for i in range(len(SILAHLAR)):
+            self.kart((-.57, .2 - i * .115), lambda i=i: self.silah_al(i), ('silah', i))
+            self.ikon(i, (-.745, .2 - i * .115))
+        for i, g in enumerate(GELISTIRMELER):
+            self.kart((0, .2 - i * .098), lambda i=i: self.gelistir(i), ('gel', i))
+        self.kart((.57, .2), lambda: self.malzeme('can'), ('can', 0))
+        self.kart((.57, .085), lambda: self.malzeme('bomba'), ('bomba', 0))
+        self.mesaj = self.yazi('', (0, -.39), 1.1, color.white)
+        kapat = self.dugme((.36, .06), (0, -.445), self.kapat)
+        kapat.color = color.rgba(.7, .1, .1, 1)
+        self.yazi('DEVAM ET  [B]', (0, -.445), 1.1, color.white)
+        self.goster(False)
+
+    # --- ekran parçaları ---
+    def kutu(self, olcek, konum, renk_, z):
+        e = Entity(parent=camera.ui, model='quad', scale=olcek, position=(konum[0], konum[1], z),
+                   color=renk_, ignore_paused=True)
+        self.parcalar.append(e)
+        return e
+
+    def yazi(self, metin, konum, boy, renk_, orta=True):
+        t = Text(metin or ' ', position=(konum[0], konum[1], -3), origin=(0 if orta else -.5, 0),
+                 scale=boy, color=renk_, ignore_paused=True)
+        self.parcalar.append(t)
+        return t
+
+    def dugme(self, olcek, konum, is_):
+        b = Button(parent=camera.ui, scale=olcek, position=(konum[0], konum[1], -2),
+                   color=color.rgba(.14, .16, .22, 1), ignore_paused=True)
+        b.on_click = is_
+        self.parcalar.append(b)
+        return b
+
+    def kart(self, konum, is_, tur):
+        x, y = konum
+        yuk = .09 if tur[0] == 'gel' else .105
+        b = self.dugme((.52, yuk), konum, is_)
+        serit = self.kutu((.012, yuk), (x - .254, y), color.gray, -2.5)
+        sol = x - .12 if tur[0] == 'silah' else x - .23
+        ust = self.yazi('', (sol, y + .019), 1, color.white, orta=False)
+        alt = self.yazi('', (sol, y - .022), .8, color.light_gray, orta=False)
+        self.kartlar.append((tur, b, serit, ust, alt))
+
+    def ikon(self, i, konum):
+        """Silah modelinin yandan görünüşü."""
+        for olcek, pos, kod in MODELLER[i]:
+            ana = renk(kod)
+            acik = color.rgba(min(ana[0] * 1.6 + .15, 1), min(ana[1] * 1.6 + .15, 1), min(ana[2] * 1.6 + .15, 1), 1)
+            self.kutu((olcek[2] * .072, olcek[1] * .1), (konum[0] + pos[2] * .072 - .012, konum[1] + pos[1] * .1 + .005),
+                      acik, -2.6 - pos[0])
+
+    def goster(self, acik):
+        for e in self.parcalar:
+            e.enabled = acik
+
+    # --- açma / kapama ---
+    def ac(self):
+        if oyun.bitti or application.paused:
+            return
+        self.acik = True
+        application.paused = True
+        mouse.locked = False
+        mouse.visible = True
+        self.goster(True)
+        self.mesaj.text = 'Satın almak için karta tıkla. Oyun durdu, rahat ol.'
+        self.yenile()
+
+    def kapat(self):
+        if not self.acik:
+            return
+        self.acik = False
+        self.goster(False)
+        application.paused = False
+        mouse.locked = True
+        mouse.visible = False
+
+    # --- alışveriş ---
+    def fiyat(self, i):
+        return GELISTIRMELER[i][3] * (oyun.seviye[GELISTIRMELER[i][0]] + 1)
+
+    def ode(self, tutar):
+        if oyun.para < tutar:
+            self.mesaj.text = f'Paran yetmiyor: {int(tutar - oyun.para)}$ eksik'
+            return False
+        oyun.para -= tutar
+        para_sesi()
+        return True
+
+    def silah_al(self, i):
+        ad, fiyat = SILAHLAR[i][:2]
+        if i not in oyun.sahip:
+            if not self.ode(fiyat):
+                return self.yenile()
+            oyun.sahip.add(i)
+        oyun.mermiler[i] = oyun.sarjor(i)
+        oyun.kusan(i)
+        self.mesaj.text = f'{ad} kuşanıldı'
+        self.yenile()
+
+    def gelistir(self, i):
+        anahtar, ad, _, _, en_fazla = GELISTIRMELER[i]
+        if oyun.seviye[anahtar] >= en_fazla:
+            self.mesaj.text = f'{ad} zaten son seviyede'
+        elif self.ode(self.fiyat(i)):
+            oyun.seviye[anahtar] += 1
+            if anahtar == 'maks':
+                oyun.maks_can += 25
+                oyun.can += 25
+            elif anahtar == 'sarjor':
+                oyun.mermiler = [oyun.sarjor(n) for n in range(len(SILAHLAR))]
+            self.mesaj.text = f'{ad} seviye {oyun.seviye[anahtar]} oldu'
+        self.yenile()
+
+    def malzeme(self, tur):
+        if tur == 'can':
+            if oyun.can >= oyun.maks_can:
+                self.mesaj.text = 'Canın zaten dolu'
+            elif self.ode(200):
+                oyun.can = min(oyun.maks_can, oyun.can + 50)
+                self.mesaj.text = '+50 can'
+        elif self.ode(150):
+            oyun.bomba += 1
+            self.mesaj.text = '+1 bomba'
+        self.yenile()
+
+    def yenile(self):
+        self.para_yazi.text = f'PARA: {int(oyun.para)}$     CAN: {int(oyun.can)}/{oyun.maks_can}     BOMBA: {oyun.bomba}'
+        for (tur, i), b, serit, ust, alt in self.kartlar:
+            if tur == 'silah':
+                w = SILAHLAR[i]
+                ust.text = w[0]
+                alt.text = f'hasar {w[2]}{" x8" if w[6] > 1 else ""}   mermi {oyun.sarjor(i)}'
+                durum = 'SEÇİLİ' if i == oyun.secili else 'SENDE' if i in oyun.sahip else f'{w[1]}$'
+                ust.text += f'  -  {durum}'
+                uygun = i in oyun.sahip or oyun.para >= w[1]
+                tam = i == oyun.secili
+            elif tur == 'gel':
+                anahtar, ad, aciklama, _, en_fazla = GELISTIRMELER[i]
+                sv = oyun.seviye[anahtar]
+                tam = sv >= en_fazla
+                ust.text = f'{ad}  {sv}/{en_fazla}'
+                alt.text = aciklama + ('   SON' if tam else f'   {self.fiyat(i)}$')
+                uygun = not tam and oyun.para >= self.fiyat(i)
+            else:
+                ust.text = 'İlk Yardım  +50 can' if tur == 'can' else 'El Bombası  +1'
+                alt.text = '200$' if tur == 'can' else '150$'
+                uygun = oyun.para >= (200 if tur == 'can' else 150)
+                tam = False
+            serit.color = color.gold if tam else color.lime if uygun else color.gray
+            b.color = color.rgba(.14, .2, .18, 1) if uygun else color.rgba(.13, .14, .18, 1)
+            b.highlight_color = color.rgba(.24, .3, .4, 1)
+            b.pressed_color = color.rgba(.35, .4, .2, 1)
+
+
+magaza = Magaza()
+
+
 class Duraklat(Entity):
     """Oyun dururken de ESC tuşunu dinler."""
     def __init__(self):
@@ -1180,6 +1509,13 @@ class Duraklat(Entity):
                          enabled=False, ignore_paused=True)
 
     def input(self, key):
+        if magaza.acik:
+            if key in ('b', 'escape'):
+                magaza.kapat()
+            return
+        if key == 'b' and not application.paused:
+            magaza.ac()
+            return
         if key == 'escape':
             application.paused = not application.paused
             self.yazi.enabled = application.paused
