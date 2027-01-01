@@ -1,0 +1,794 @@
+"""
+POLİGON - Ursina ile 3D atış oyunu
+Kurulum:  pip install ursina
+Çalıştır: python poligon.py
+"""
+import math
+import random
+from pathlib import Path
+
+from ursina import *
+from ursina.prefabs.first_person_controller import FirstPersonController
+from ursina.shaders import unlit_shader
+
+try:
+    from ursina.prefabs.ursfx import ursfx
+except ImportError:
+    ursfx = None
+
+app = Ursina(title='Poligon', borderless=False, development_mode=False, vsync=True)
+window.exit_button.visible = False
+
+SKOR_DOSYASI = Path(__file__).with_name('rekor_dalga.txt')
+
+
+def renk(kod):
+    return color.hex(kod)
+
+
+def ses(tip):
+    if not ursfx:
+        return
+    if tip == 'ates':
+        ursfx([(0, 1), (.04, .8), (.08, .5), (.18, .2), (.3, 0)], volume=.5, wave='noise', pitch=-12, speed=2)
+    elif tip == 'vur':
+        ursfx([(0, 0), (.04, .7), (.12, .4), (.24, .15), (.4, 0)], volume=.35, wave='sine', pitch=4, speed=1.5)
+    elif tip == 'bos':
+        ursfx([(0, .5), (.01, .4), (.02, .3), (.03, .2), (.05, 0)], volume=.4, wave='square', pitch=-24, speed=2)
+
+
+def rekor_oku():
+    try:
+        return int(SKOR_DOSYASI.read_text())
+    except (OSError, ValueError):
+        return 0
+
+
+# 1.mp3 bu dosyayla aynı klasörde olmalı
+SILAH_SESI = Path(__file__).with_name('1.mp3')
+SES_SURESI = .6
+silah_sesi = Audio(SILAH_SESI, autoplay=False) if SILAH_SESI.exists() else None
+if not silah_sesi:
+    print('1.mp3 bulunamadı, hazır ses kullanılacak:', SILAH_SESI)
+
+
+# ---------------- SAHNE ----------------
+def kutu(pos, olcek, kod, carpisma=True):
+    return Entity(model='cube', position=pos, scale=olcek, color=renk(kod),
+                  texture='white_cube', texture_scale=(max(olcek[0], olcek[2]), olcek[1]),
+                  collider='box' if carpisma else None)
+
+
+kutu((0, -.5, 15), (34, 1, 52), '#8a7a62')              # zemin
+kutu((0, 4, 40), (34, 10, 1), '#5b4a3a')                # arka duvar
+kutu((-17, 3, 15), (1, 8, 52), '#6e7b63')               # sol duvar
+kutu((17, 3, 15), (1, 8, 52), '#6e7b63')                # sağ duvar
+kutu((0, 3, -11), (34, 8, 1), '#6e7b63')                # arkadaki duvar
+for x, z in [(-13, 12), (12, 18), (-10, 27), (13, 32), (-14, 35)]:
+    kutu((x, .75, z), (1.5, 1.5, 1.5), '#a0703c')
+    kutu((x + .3, 2, z), (1, 1, 1), '#b8854a')
+
+Sky(color=renk('#87b5e0'))
+
+# siper modunun engelleri (diğer modda kapalı)
+siperler = [kutu((x, .7, 3), (3.5, 1.4, .7), '#9c8b62') for x in (-10, -3.5, 3.5, 10)]
+siperler += [kutu((x, .55, 20), (4, 1.1, .7), '#6d6248') for x in (-11, -4, 4, 11)]
+
+# ---------------- ANİMASYON YÖNETİCİSİ ----------------
+class AnimasyonYonetici:
+    def __init__(self):
+        self.sarsinti_suresi = 0.0
+        self.sarsinti_siddeti = 0.0
+        self.parcaciklar = []
+        self.dalga_banner_timer = 0.0
+        self.aktif_dalga = 1
+
+    def sarsinti_baslat(self, sure=0.25, siddet=0.15):
+        """Hasar alma veya büyük bir patlama anında kamerayı sarsar."""
+        self.sarsinti_suresi = sure
+        self.sarsinti_siddeti = siddet
+
+    def dalga_gecisi_tetikle(self, yeni_dalga):
+        """rekor_dalga.txt mantığına uygun yeni dalga bildirimi animasyonu."""
+        self.aktif_dalga = yeni_dalga
+        self.dalga_banner_timer = 2.0  # 2 saniye ekranda kalıp yumuşakça kaybolur
+
+    def patlama_olustur(self, x, y, z, adet=12):
+        """3D uzayda merkezden dışa saçılan basit parçacık vektörleri üretir."""
+        for _ in range(adet):
+            hiz = [
+                random.uniform(-3.0, 3.0),
+                random.uniform(1.0, 5.0),
+                random.uniform(-3.0, 3.0),
+            ]
+            self.parcaciklar.append({
+                "pos": [x, y, z],
+                "vel": hiz,
+                "omur": random.uniform(0.4, 0.9)
+            })
+
+    def guncelle(self, dt):
+        # Kamera sarsıntı ofseti hesaplama
+        ofset = [0.0, 0.0, 0.0]
+        if self.sarsinti_suresi > 0:
+            self.sarsinti_suresi -= dt
+            s = self.sarsinti_siddeti * max(0.0, self.sarsinti_suresi / 0.25)
+            ofset = [random.uniform(-s, s), random.uniform(-s, s), 0.0]
+
+        # Parçacıkları yerçekimi ile güncelleme
+        for p in self.parcaciklar[:]:
+            p["vel"][1] -= 9.8 * dt  # Yerçekimi
+            p["pos"][0] += p["vel"][0] * dt
+            p["pos"][1] += p["vel"][1] * dt
+            p["pos"][2] += p["vel"][2] * dt
+            p["omur"] -= dt
+            if p["omur"] <= 0:
+                self.parcaciklar.remove(p)
+
+        # Dalga banner zamanlayıcısı
+        if self.dalga_banner_timer > 0:
+            self.dalga_banner_timer = max(0.0, self.dalga_banner_timer - dt)
+
+        return ofset
+
+anim = AnimasyonYonetici()
+# parçacıklar her seferinde yeniden yaratılmaz, bu havuz tekrar kullanılır (FPS için)
+havuz = [Entity(model='cube', scale=.14, color=renk(('#c01515', '#ff8c1a', '#7a0c0c')[i % 3]), enabled=False)
+         for i in range(60)]
+banner = Text(position=(0, .28), origin=(0, 0), enabled=False)
+
+
+def animasyon_guncelle():
+    dt = min(time.dt, .05)
+    camera.position = Vec3(*anim.guncelle(dt))
+    del anim.parcaciklar[:-len(havuz)]
+    for i, e in enumerate(havuz):
+        e.enabled = i < len(anim.parcaciklar)
+        if e.enabled:
+            x, y, z = anim.parcaciklar[i]['pos']
+            e.position = (x, max(y, .07), z)
+            e.rotation_y += 500 * dt
+    t = anim.dalga_banner_timer
+    banner.enabled = t > 0
+    if t > 0:
+        banner.scale = 3 + max(0, t - 1.7) * 8          # büyükten küçülerek girer
+        banner.color = color.rgba(1, .8, .15, min(t, 1))  # son saniyede solar
+
+
+def animasyon_sifirla():
+    anim.parcaciklar.clear()
+    anim.sarsinti_suresi = anim.dalga_banner_timer = 0.0
+
+
+# ---------------- OYUNCU ve SİLAHLAR ----------------
+player = FirstPersonController(position=(0, 0, 0), speed=7)
+player.gravity = 0                # düşme yok: haritanın altına geçilemez
+player.jump = lambda: None
+
+
+def yaz(yazi, metin):
+    """Yazıyı sadece değişince yeniden çiz (kasmayı önler)."""
+    if getattr(yazi, 'son', None) != metin:
+        yazi.son = metin
+        yazi.text = metin
+
+# ad, fiyat, hasar, şarjör, atış arası, doldurma, saçma sayısı, dağılma, otomatik, nişan fov
+SILAHLAR = [
+    ('Tabanca',  0,    1,  12, .22, 1.1, 1, 0,    False, 60),
+    ('Pompalı',  600,  1,  6,  .8,  1.8, 8, .06,  False, 65),
+    ('Makineli', 1500, 1,  30, .09, 1.6, 1, .02,  True,  60),
+    ('Keskin',   2500, 15, 5,  1.1, 2.0, 1, 0,    False, 22),
+]
+# her silahın parçaları: (ölçek, konum, renk)
+MODELLER = [
+    [((.13, .15, .55), (0, 0, 0), '#2b2b30'), ((.07, .07, .35), (0, .03, .4), '#55555c'),
+     ((.11, .28, .14), (0, -.18, -.15), '#4a2f1d')],
+    [((.14, .13, .6), (0, 0, 0), '#3a3a40'), ((.09, .09, .65), (0, .03, .55), '#77777f'),
+     ((.15, .11, .25), (0, -.07, .4), '#8a5a2b'), ((.12, .18, .4), (0, -.07, -.45), '#8a5a2b')],
+    [((.14, .18, .7), (0, 0, 0), '#3f5a3a'), ((.07, .07, .4), (0, .03, .5), '#222222'),
+     ((.1, .36, .15), (0, -.25, .1), '#1c1c1c'), ((.11, .14, .3), (0, -.04, -.45), '#222222')],
+    [((.11, .13, .7), (0, 0, 0), '#6b4a2a'), ((.05, .05, .9), (0, .03, .75), '#333338'),
+     ((.09, .09, .4), (0, .16, 0), '#111114'), ((.12, .2, .35), (0, -.07, -.45), '#6b4a2a')],
+]
+
+silah = Entity(parent=camera, position=(.45, -.4, .9))
+gorunumler = []
+for parcalar in MODELLER:
+    g = Entity(parent=silah)
+    for olcek, pos, kod in parcalar:
+        Entity(parent=g, model='cube', scale=olcek, position=pos, color=renk(kod))
+    gorunumler.append(g)
+alev = Entity(parent=silah, model='sphere', scale=.16, position=(0, .03, .9),
+              color=renk('#ffcc33'), enabled=False)
+
+# ---------------- KARAMBİT ----------------
+def hilal(ebeveyn, noktalar, kod, z=0):
+    """(dış_x, dış_y, iç_x, iç_y) listesinden kıvrık bıçak ağzı çizer."""
+    kose, ucgen = [], []
+    for dx, dy, ix, iy in noktalar:
+        kose += [Vec3(dx, dy, z), Vec3(ix, iy, z)]
+    for i in range(0, len(kose) - 2, 2):
+        ucgen += [i, i + 1, i + 2, i + 1, i + 3, i + 2]
+    return Entity(parent=ebeveyn, model=Mesh(vertices=kose, triangles=ucgen), color=renk(kod), double_sided=True)
+
+
+BICAK_SURE = .42
+bicak = Entity(parent=camera, position=(.4, -.2, .8), enabled=False)
+AGIZ = [(-.05, .05, .05, .05), (-.08, .15, .04, .13), (-.085, .25, .0, .19),
+        (-.06, .34, -.04, .25), (-.01, .41, -.09, .30), (.07, .45, .07, .45)]
+hilal(bicak, AGIZ, '#aeb8c4')
+hilal(bicak, [(dx, dy, dx + (ix - dx) * .3, dy + (iy - dy) * .3) for dx, dy, ix, iy in AGIZ], '#ffffff', z=-.004)
+Entity(parent=bicak, model='cube', scale=(.11, .22, .06), position=(0, -.06, 0), color=renk('#17171b'))
+for y in (-.02, -.09):
+    Entity(parent=bicak, model='cube', scale=(.113, .025, .063), position=(0, y, 0), color=renk('#c62828'))
+for x, y, g, b in ((-.04, -.2, .025, .08), (.04, -.2, .025, .08), (0, -.235, .1, .025), (0, -.17, .1, .025)):
+    Entity(parent=bicak, model='cube', scale=(g, b, .03), position=(x, y, 0), color=renk('#8d949e'))   # parmak halkası
+Entity(parent=bicak, model='cube', scale=(.16, .1, .11), position=(.01, -.08, .03), color=renk('#c99572'))   # el
+Entity(parent=bicak, model='cube', scale=(.13, .4, .12), position=(.09, -.3, .05), rotation_z=-28,
+       color=renk('#2f3b2f'))                                                                        # kol
+
+# ---------------- ARAYÜZ ----------------
+durum_yazi = Text(position=window.top_left + Vec2(.02, -.02), scale=1.5)
+dalga_yazi = Text(position=(0, .46), origin=(0, 0), scale=2)
+mermi_yazi = Text(position=window.bottom_right + Vec2(-.48, .1), scale=1.6)
+dukkan_yazi = Text(position=window.bottom_left + Vec2(.02, .26), scale=1)
+orta_yazi = Text(position=(0, .2), origin=(0, 0), scale=2)
+kirmizi = Entity(parent=camera.ui, model='quad', scale=(2, 1), color=color.rgba(1, 0, 0, 0), z=1)
+Text('Sol tık: ateş | Sağ tık: nişan | R: doldur | C: eğil | V: karambit | 1-4: silah | H: can | N: dalga | M: menü | ESC: duraklat',
+     position=(0, -.47), origin=(0, 0), scale=.8)
+
+
+class Parca(Entity):
+    def __init__(self, pos, renk_):
+        super().__init__(model='cube', position=pos, scale=random.uniform(.06, .18), color=renk_)
+        self.v = Vec3(random.uniform(-4, 4), random.uniform(0, 6), random.uniform(-4, 1))
+        destroy(self, delay=.7)
+
+    def update(self):
+        self.v.y -= 15 * time.dt
+        self.position += self.v * time.dt
+        self.rotation_y += 400 * time.dt
+
+
+def yazi_ucur(metin, renk_):
+    t = Text(metin, position=(random.uniform(-.05, .05), .05), origin=(0, 0), scale=1.8, color=renk_)
+    t.animate_y(.18, duration=.6)
+    destroy(t, delay=.65)
+
+
+# ---------------- ZOMBİ (Blender modelinin Ursina uyarlaması) ----------------
+# küp yüzleri: (normal, u, v, gölge tonu)
+YUZLER = [((0, 0, -1), (1, 0, 0), (0, 1, 0), 1.0), ((0, 0, 1), (1, 0, 0), (0, 1, 0), .7),
+          ((-1, 0, 0), (0, 0, 1), (0, 1, 0), .8), ((1, 0, 0), (0, 0, 1), (0, 1, 0), .85),
+          ((0, 1, 0), (1, 0, 0), (0, 0, 1), 1.12), ((0, -1, 0), (1, 0, 0), (0, 0, 1), .55)]
+
+
+def birlestir(ebeveyn, kutular):
+    """Bir eklemdeki tüm kutuları tek çizimde toplar (FPS için)."""
+    kose, ucgen, renkler = [], [], []
+    for kod, olcek, pos in kutular:
+        ana = renk(kod)
+        o = (olcek,) * 3 if isinstance(olcek, (int, float)) else olcek
+        for n, u, v, ton in YUZLER:
+            i = len(kose)
+            for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                kose.append(Vec3(*[pos[k] + (n[k] + a * u[k] + b * v[k]) * o[k] / 2 for k in range(3)]))
+                renkler.append(color.rgba(min(ana[0] * ton, 1), min(ana[1] * ton, 1), min(ana[2] * ton, 1), 1))
+            ucgen += [i, i + 1, i + 2, i, i + 2, i + 3]
+    return Entity(parent=ebeveyn, model=Mesh(vertices=kose, triangles=ucgen, colors=renkler),
+                  double_sided=True)
+
+
+def poz(govde=0, don=0, kafa=0, sag=0, sag_on=0, sol=0, sol_on=0):
+    return {'govde': (govde, don, 0), 'kafa': (kafa, -don * .7, 6),
+            'omuz_r': (sag, 0, 6), 'dirsek_r': (sag_on, 0, 0),
+            'omuz_l': (sol, 0, -8), 'dirsek_l': (sol_on, 0, 0)}
+
+
+# (saniye, poz) anahtar kareleri. Pozitif açı kolu öne kaldırır.
+BEKLE = poz(govde=-10, kafa=6, sag=10, sag_on=15, sol=65, sol_on=15)
+NISAN = poz(govde=-9, don=10, kafa=8, sag=88, sag_on=4, sol=68, sol_on=30)
+CEKME = [(0, BEKLE),
+         (.6, poz(govde=-14, don=-12, sag=-20, sag_on=50, sol=30, sol_on=40)),
+         (1.3, poz(govde=-8, don=8, sag=55, sag_on=38, sol=52, sol_on=45)),
+         (2.0, NISAN)]
+ATES = [(0, NISAN),
+        (.35, NISAN),
+        (.45, poz(govde=5, don=14, kafa=18, sag=112, sag_on=26, sol=60, sol_on=38)),
+        (.95, NISAN)]
+VURMA = [(0, NISAN),
+         (.45, poz(govde=-4, don=32, sag=140, sag_on=45, sol=45, sol_on=40)),
+         (.7, poz(govde=-22, don=-32, kafa=14, sag=55, sag_on=15, sol=35, sol_on=55)),
+         (1.4, NISAN)]
+
+
+# can, hız, boy, saldırı hasarı, para, silahlı mı, cilt, gömlek
+TURLER = {
+    'normal':  (3, 2.2, 1.2, 12, 50, False, '#7fa06a', '#4d6b62'),
+    'kosucu':  (2, 5.0, 1.0, 8, 70, False, '#c2b280', '#a34a28'),
+    'silahli': (4, 2.0, 1.25, 8, 100, True, '#7d9aa6', '#3f3f63'),
+    'tank':    (14, 1.4, 1.75, 28, 200, False, '#8d7ab0', '#2f2f2f'),
+    'patron':  (60, 1.6, 2.4, 25, 1000, True, '#b0453c', '#1a1a1a'),
+}
+
+
+class Zombi(Entity):
+    def __init__(self, tur, dalga):
+        can, hiz, boy, self.guc, self.odul, self.silahli, CILT, GOMLEK = TURLER[tur]
+        super().__init__(position=(random.uniform(-14, 14), 0, random.uniform(30, 37)), scale=boy)
+        self.tur, self.boy = tur, boy
+        self.can = can + (dalga - 1) // 3
+        self.hiz = hiz * random.uniform(.9, 1.15)
+        self.menzil = random.uniform(9, 14) if self.silahli else .9 + boy * .7
+        self.olu = False
+        self.nokta = None
+        if oyun.mod == 'siper':
+            self.nokta = Vec3(random.uniform(-14, 14), 0, random.uniform(21.5, 30))
+        self.vurulacak = []
+
+        PANT, BOT, KAN = '#38405c', '#3a2a20', '#8c0f0f'
+
+        def eklem(ebeveyn, pos):
+            return Entity(parent=ebeveyn, position=pos)
+
+        def isabet_alani(ebeveyn, olcek, pos, bolge):
+            e = Entity(parent=ebeveyn, scale=olcek, position=pos)
+            e.collider = BoxCollider(e, size=Vec3(1, 1, 1))
+            e.zombi, e.bolge = self, bolge
+            self.vurulacak.append(e)
+
+        self.govde = eklem(self, (0, .95, 0))
+        isabet_alani(self.govde, (.38, .55, .23), (0, .28, 0), 'govde')
+        birlestir(self.govde, [(GOMLEK, (.38, .52, .23), (0, .27, 0)), (BOT, (.39, .07, .25), (0, .01, 0)),
+                               (KAN, (.13, .1, .02), (-.07, .38, -.12)), (KAN, (.09, .06, .02), (.06, .17, -.12)),
+                               (CILT, (.11, .1, .11), (0, .56, 0))])
+
+        self.kafa = eklem(self.govde, (0, .6, 0))
+        isabet_alani(self.kafa, (.27, .3, .27), (0, .13, 0), 'kafa')
+        yuz = [(CILT, (.24, .27, .23), (0, .13, 0)), ('#3d5230', (.2, .035, .04), (0, .19, -.12)),
+               ('#190805', (.11, .05, .02), (0, .05, -.116))]
+        for x in (-.05, .05):
+            yuz += [('#170d0a', (.065, .055, .02), (x, .145, -.116)), ('#f4ff5a', .03, (x, .145, -.13))]
+        yuz += [('#d8c98c', (.015, .022, .01), (i * .02, .064, -.128)) for i in range(-2, 3)]
+        birlestir(self.kafa, yuz)
+
+        for yon, ad in ((-1, 'r'), (1, 'l')):
+            omuz = eklem(self.govde, (.25 * yon, .48, 0))
+            birlestir(omuz, [(GOMLEK, (.12, .3, .12), (0, -.13, 0))])
+            dirsek = eklem(omuz, (0, -.28, 0))
+            kol = [(CILT, (.095, .27, .095), (0, -.13, 0)), (CILT, (.09, .1, .08), (0, -.31, 0))]
+            if ad == 'l':        # kol saati
+                kol += [('#241a12', (.112, .05, .112), (0, -.22, 0)), ('#d5d9de', (.085, .085, .025), (0, -.22, -.062)),
+                        ('#0a1018', (.066, .066, .01), (0, -.22, -.077)), ('#7dffb0', (.008, .03, .004), (0, -.207, -.084))]
+            elif self.silahli:
+                kol += [('#1b1c20', (.05, .08, .14), (0, -.33, .02)), ('#6b727c', (.06, .26, .075), (0, -.42, -.05)),
+                        ('#111111', (.03, .04, .03), (0, -.56, -.05))]
+            birlestir(dirsek, kol)
+            setattr(self, 'omuz_' + ad, omuz)
+            setattr(self, 'dirsek_' + ad, dirsek)
+
+        if self.silahli:
+            self.alev_z = Entity(parent=self.dirsek_r, model='cube', color=renk('#ffb020'),
+                                 scale=(.14, .2, .14), position=(0, -.68, -.05), enabled=False)
+
+        for yon in (-1, 1):
+            kalca = eklem(self, (.11 * yon, .95, 0))
+            isabet_alani(kalca, (.16, .9, .16), (0, -.45, 0), 'govde')
+            birlestir(kalca, [(PANT, (.15, .48, .15), (0, -.23, 0)), (PANT, (.125, .42, .125), (0, -.66, 0)),
+                              (BOT, (.15, .11, .26), (0, -.89, -.05))])
+            setattr(self, 'kalca_r' if yon < 0 else 'kalca_l', kalca)
+
+        self.durum, self.t, self.adim = 'yuru', 0, 0
+        self.olaylar = set()
+        self.uygula(BEKLE, BEKLE, 0)
+
+    def uygula(self, a, b, k):
+        for ad, aci in a.items():
+            getattr(self, ad).rotation = lerp(Vec3(*aci), Vec3(*b[ad]), k)
+
+    def oynat(self, kareler):
+        for (t0, a), (t1, b) in zip(kareler, kareler[1:]):
+            if self.t <= t1:
+                k = clamp((self.t - t0) / (t1 - t0), 0, 1)
+                self.uygula(a, b, k * k * (3 - 2 * k))
+                return False
+        return True
+
+    def gec(self, durum):
+        self.durum, self.t = durum, 0
+        self.olaylar.clear()
+
+    def bir_kez(self, an):
+        if self.t >= an and an not in self.olaylar:
+            self.olaylar.add(an)
+            return True
+        return False
+
+    def update(self):
+        if oyun.bitti or self.olu:
+            return
+        self.t += time.dt
+        fark = Vec3(player.x - self.x, 0, player.z - self.z)
+        mesafe = fark.length()
+        self.rotation_y = math.degrees(math.atan2(-fark.x, -fark.z))
+        if self.durum == 'yuru':
+            self.adim += time.dt * self.hiz * 2.2
+            s = math.sin(self.adim)
+            self.kalca_l.rotation_x = s * 30
+            self.kalca_r.rotation_x = -s * 30
+            self.govde.rotation_z = s * 4
+            yol = fark if self.nokta is None else self.nokta - self.position
+            self.position += yol.normalized() * self.hiz * min(time.dt, .05)
+            vardi = mesafe <= self.menzil if self.nokta is None else yol.length() < .4
+            if vardi:
+                self.kalca_l.rotation_x = self.kalca_r.rotation_x = 0
+                self.gec('cek' if self.silahli else 'vur')
+        elif self.durum == 'cek':
+            if self.oynat(CEKME):
+                self.gec('ates')
+        elif self.durum == 'ates':
+            if self.bir_kez(.4):
+                self.ates_et()
+            if self.oynat(ATES):
+                self.gec('yuru' if self.nokta is None and mesafe > self.menzil + 4 else 'ates')
+                if self.durum == 'ates':
+                    self.t = -random.uniform(.6, 2.2)     # ateşler arası bekleme
+        elif self.durum == 'vur':
+            if self.bir_kez(.68) and mesafe <= self.menzil + .6 and not self.silahli:
+                oyun.hasar_al(self.guc)
+            if self.oynat(VURMA):
+                self.gec('yuru' if mesafe > self.menzil else 'vur')
+
+    def ates_et(self):
+        ses('ates')
+        self.alev_z.enabled = True
+        invoke(setattr, self.alev_z, 'enabled', False, delay=.08)
+        goz = self.world_position + Vec3(0, 1.45 * self.boy, 0)
+        yol = camera.world_position - goz
+        yoksay = [player] + [e for z in oyun.zombiler for e in z.vurulacak]
+        engel = raycast(goz, yol.normalized(), distance=yol.length() - .2, ignore=yoksay)
+        if engel.hit:                     # siper mermiyi tuttu
+            Parca(engel.world_point, renk('#c9b79c'))
+        elif random.random() < .55:
+            oyun.hasar_al(self.guc)
+
+    def hasar(self, miktar, nokta):
+        for _ in range(4):
+            Parca(nokta, renk('#a01010'))
+        ses('vur')
+        self.can -= miktar
+        if self.can > 0:
+            return
+        oyun.para += self.odul
+        oyun.oldurulen += 1
+        buyuk = self.tur in ('tank', 'patron')
+        anim.patlama_olustur(self.x, 1.1 * self.boy, self.z, 36 if buyuk else 14)
+        if buyuk:
+            anim.sarsinti_baslat(.4, .25)
+        yazi_ucur(f'+{self.odul}$', color.lime)
+        self.kaldir()
+
+    def kaldir(self):
+        self.olu = True
+        for e in self.vurulacak:
+            e.collider = None
+        self.animate_rotation_x(88, duration=.6, curve=curve.in_quad)
+        self.animate_y(.2, duration=.6)
+        if self in oyun.zombiler:
+            oyun.zombiler.remove(self)
+        destroy(self, delay=1.6)
+
+
+# ---------------- OYUN MANTIĞI ----------------
+def dalga_listesi(n):
+    havuz = ['normal'] * 5
+    if n >= 2: havuz += ['kosucu'] * 3
+    if n >= 3: havuz += ['silahli'] * 2
+    if n >= 4: havuz += ['tank']
+    liste = [random.choice(havuz) for _ in range(3 + n * 2)]
+    if n % 5 == 0:
+        liste.append('patron')
+    return liste
+
+
+class Oyun(Entity):
+    def __init__(self):
+        super().__init__()
+        self.zombiler = []
+        self.rekor = rekor_oku()
+        self.ses_kalan = 0
+        self.bicak_t = 0
+        self.bicak_vurdu = True
+        self.no = 0
+        self.bitti = True
+        self.mod = 'dalga'
+
+    def menu(self):
+        self.bitti = True
+        animasyon_sifirla()
+        for z in self.zombiler[:]:
+            z.kaldir()
+        for yazi in (durum_yazi, dalga_yazi, mermi_yazi, dukkan_yazi):
+            yaz(yazi, '')
+        camera.fov = 90
+        yaz(orta_yazi, 'ZOMBİ POLİGONU\n\n[1] Dalga Modu: zombiler üstüne gelir\n'
+                       '[2] Siper Modu: uzaktan silahlı çatışma (C: eğil)')
+
+    def basla(self, mod=None):
+        self.mod = mod or self.mod
+        for s_ in siperler:
+            s_.enabled = self.mod == 'siper'
+        animasyon_sifirla()
+        player.rotation_y = 0
+        player.camera_pivot.rotation_x = 0
+        for z in self.zombiler[:]:
+            z.kaldir()
+        player.position = (0, 0, 0)
+        self.can, self.para, self.oldurulen, self.dalga = 100, 0, 0, 0
+        self.sahip = {0}
+        self.mermiler = [w[3] for w in SILAHLAR]
+        self.kusan(0)
+        self.sira = []
+        self.mola, self.cikis = 4, 0
+        self.bicak_t = 0
+        bicak.enabled = False
+        self.bitti = False
+        yaz(orta_yazi, '')
+
+    def kusan(self, i):
+        self.secili = i
+        self.no += 1                      # bekleyen doldurmayı iptal et
+        self.dolduruyor = False
+        self.bekleme = .25
+        for n, g in enumerate(gorunumler):
+            g.enabled = n == i
+
+    def sec(self, i):
+        ad, fiyat = SILAHLAR[i][:2]
+        if i not in self.sahip:
+            if self.para < fiyat:
+                yazi_ucur(f'{ad}: {fiyat}$ gerekli', color.orange)
+                return
+            self.para -= fiyat
+            self.sahip.add(i)
+            yazi_ucur(f'{ad} alındı!', color.yellow)
+        self.kusan(i)
+
+    def can_al(self):
+        if self.can < 100 and self.para >= 200:
+            self.para -= 200
+            self.can = min(100, self.can + 50)
+            yazi_ucur('+50 CAN', color.lime)
+
+    def hasar_al(self, miktar):
+        if self.bitti:
+            return
+        self.can -= miktar
+        anim.sarsinti_baslat(.25, min(.06 + miktar * .004, .18))
+        kirmizi.alpha = .45
+        if self.can <= 0:
+            self.can = 0
+            self.bitir()
+
+    def update(self):
+        animasyon_guncelle()
+        if kirmizi.alpha > 0:
+            kirmizi.alpha = max(0, kirmizi.alpha - time.dt)
+        # harita sınırı: ne olursa olsun içeride kal
+        player.x = clamp(player.x, -15.8, 15.8)
+        player.z = clamp(player.z, -9.8, 38.5)
+        player.y = 0
+        egik = held_keys['c'] and not self.bitti
+        player.camera_pivot.y = lerp(player.camera_pivot.y, .9 if egik else 2, min(time.dt * 14, 1))
+        player.speed = 3.5 if egik else 7
+        if self.ses_kalan > 0:
+            self.ses_kalan -= time.dt
+            if self.ses_kalan <= 0:
+                silah_sesi.stop(destroy=False)
+        if self.bitti:
+            return
+        self.bekleme = max(0, self.bekleme - time.dt)
+        w = SILAHLAR[self.secili]
+
+        nisan = held_keys['right mouse']
+        camera.fov = lerp(camera.fov, w[9] if nisan else 90, time.dt * 12)
+        hedef_pos = Vec3(0, -.27, .8) if nisan else Vec3(.45, -.4, .9)
+        silah.position = lerp(silah.position, hedef_pos, time.dt * 12)
+        silah.rotation_x = lerp(silah.rotation_x, 40 if self.dolduruyor else 0, time.dt * 12)
+        silah.enabled = not (nisan and self.secili == 3) and self.bicak_t <= 0     # dürbün / bıçak
+        if self.bicak_t > 0:
+            self.bicak_guncelle()
+
+        if w[8] and held_keys['left mouse']:
+            self.ates()
+
+        # dalga yönetimi
+        if self.mola > 0:
+            self.mola -= time.dt
+            yaz(dalga_yazi, f'DALGA {self.dalga + 1} GELİYOR: {int(self.mola) + 1}')
+            if self.mola <= 0:
+                self.dalga += 1
+                anim.dalga_gecisi_tetikle(self.dalga)
+                banner.text = f'DALGA {self.dalga}'
+                self.sira = dalga_listesi(self.dalga)
+                if self.mod == 'siper':
+                    self.sira = ['silahli'] * (2 + self.dalga) + (['patron'] if self.dalga % 5 == 0 else [])
+                self.cikis = 0
+        else:
+            yaz(dalga_yazi, f'DALGA {self.dalga}   Zombi: {len(self.sira) + len(self.zombiler)}')
+            self.cikis -= time.dt
+            if self.sira and self.cikis <= 0 and len(self.zombiler) < (6 if self.mod == 'siper' else 10):
+                self.zombiler.append(Zombi(self.sira.pop(), self.dalga))
+                self.cikis = max(.4, 1.8 - self.dalga * .1)
+            if not self.sira and not self.zombiler:
+                self.para += 100 * self.dalga
+                yazi_ucur(f'DALGA TEMİZ! +{100 * self.dalga}$', color.yellow)
+                self.mola = 10
+
+        yaz(durum_yazi, f'CAN: {self.can}\nPARA: {self.para}$\nLEŞ: {self.oldurulen}\nREKOR DALGA: {self.rekor}')
+        durum = 'DOLDURULUYOR' if self.dolduruyor else f'{self.mermiler[self.secili]}/{w[3]}'
+        yaz(mermi_yazi, f'{w[0]}: {durum}')
+        satirlar = ['DÜKKAN']
+        for i, s in enumerate(SILAHLAR):
+            etiket = 'SEÇİLİ' if i == self.secili else 'sende' if i in self.sahip else f'{s[1]}$'
+            satirlar.append(f'[{i + 1}] {s[0]} - {etiket}')
+        satirlar.append('[H] +50 can - 200$')
+        yaz(dukkan_yazi, '\n'.join(satirlar))
+
+    def doldur(self):
+        w = SILAHLAR[self.secili]
+        if self.bitti or self.dolduruyor or self.mermiler[self.secili] == w[3]:
+            return
+        self.dolduruyor = True
+        invoke(self.doldu, self.no, delay=w[5])
+
+    def doldu(self, no):
+        if no == self.no:
+            self.mermiler[self.secili] = SILAHLAR[self.secili][3]
+            self.dolduruyor = False
+
+    def bicakla(self):
+        if self.bicak_t > 0:
+            return
+        self.no += 1                      # doldurma yarıda kesilir
+        self.dolduruyor = False
+        self.bicak_t = BICAK_SURE
+        self.bicak_vurdu = False
+        bicak.enabled = True
+        silah.enabled = False
+        if ursfx:
+            ursfx([(0, 0), (.03, .6), (.07, .4), (.11, .2), (.16, 0)], volume=.4, wave='noise', pitch=8, speed=1.5)
+
+    def bicak_guncelle(self):
+        self.bicak_t -= time.dt
+        gecen = 1 - max(self.bicak_t, 0) / BICAK_SURE
+        k = clamp((gecen - .15) / .45, 0, 1)
+        k = k * k * (3 - 2 * k)          # sağ üstten sol alta savurma
+        bicak.position = lerp(Vec3(.55, .02, .85), Vec3(-.35, -.3, .75), k)
+        bicak.rotation = lerp(Vec3(0, -20, 35), Vec3(15, 25, -100), k)
+        if not self.bicak_vurdu and gecen >= .3:
+            self.bicak_vurdu = True
+            self.bicak_vur()
+        if self.bicak_t <= 0:
+            bicak.enabled = False
+
+    def bicak_vur(self):
+        bakis = Vec3(camera.forward.x, 0, camera.forward.z).normalized()
+        adaylar = []
+        for z in self.zombiler:
+            fark = Vec3(z.x - player.x, 0, z.z - player.z)
+            mesafe = fark.length()
+            if mesafe <= 2.2 + z.boy * .6 and (mesafe < .5 or bakis.dot(fark / mesafe) > .55):
+                adaylar.append((mesafe, z))
+        if not adaylar:
+            return
+        z = min(adaylar, key=lambda a: a[0])[1]
+        nokta = z.world_position + Vec3(0, 1.3 * z.boy, 0)
+        for _ in range(10):
+            Parca(nokta, renk('#c01515'))
+        z.hasar(8, nokta)                 # tank ve patron birden fazla kesik ister
+        if z.olu:
+            self.para += 50
+            yazi_ucur('KARAMBİT! +50$', color.red)
+
+    def ates(self):
+        if self.bicak_t > 0 or self.bitti or self.dolduruyor or self.bekleme > 0 or not mouse.locked:
+            return
+        ad, _, guc, _, ara, _, sacma, dagilma, _, _ = SILAHLAR[self.secili]
+        if self.mermiler[self.secili] <= 0:
+            ses('bos')
+            self.doldur()
+            return
+        self.mermiler[self.secili] -= 1
+        self.bekleme = ara
+        if silah_sesi:
+            silah_sesi.stop(destroy=False)
+            silah_sesi.play()
+            self.ses_kalan = SES_SURESI
+        else:
+            ses('ates')
+        alev.enabled = True
+        invoke(setattr, alev, 'enabled', False, delay=.05)
+        silah.z -= .18
+        silah.rotation_x = -12
+
+        vurulanlar = {}
+        for _ in range(sacma):
+            yon = camera.forward + Vec3(*[random.uniform(-dagilma, dagilma) for _ in range(3)])
+            v = raycast(camera.world_position, yon.normalized(), distance=100, ignore=(player,))
+            if not v.hit:
+                continue
+            z = getattr(v.entity, 'zombi', None)
+            if z is None:
+                Parca(v.world_point, renk('#c9b79c'))
+                continue
+            kafadan = v.entity.bolge == 'kafa'
+            toplam, _, _ = vurulanlar.get(z, (0, None, False))
+            vurulanlar[z] = (toplam + guc * (3 if kafadan else 1), v.world_point, kafadan)
+        for z, (miktar, nokta, kafadan) in vurulanlar.items():
+            if kafadan:
+                yazi_ucur('KAFADAN!', color.yellow)
+                if self.mod == 'siper' and z.tur == 'silahli':
+                    miktar = max(miktar, z.can)      # siper modunda tek atış
+            z.hasar(miktar, nokta)
+
+    def bitir(self):
+        self.bitti = True
+        silah.enabled = True
+        yeni = self.dalga > self.rekor
+        if yeni:
+            self.rekor = self.dalga
+            try:
+                SKOR_DOSYASI.write_text(str(self.rekor))
+            except OSError:
+                pass
+        yaz(durum_yazi, 'CAN: 0')
+        yaz(orta_yazi, f'ÖLDÜN!\n\nDalga: {self.dalga}\nLeş: {self.oldurulen}\n'
+                          f'{"YENİ REKOR!" if yeni else f"Rekor dalga: {self.rekor}"}\n\n'
+                          'ENTER: tekrar   M: menü')
+
+    def input(self, key):
+        if key == 'm':
+            self.menu()
+        elif self.bitti:
+            if key in ('1', '2') and orta_yazi.son.startswith('ZOMBİ'):
+                self.basla('dalga' if key == '1' else 'siper')
+            elif key == 'enter' and orta_yazi.son.startswith('ÖLDÜN'):
+                self.basla()
+            return
+        if self.bitti or key in ('enter',) or (orta_yazi.son and key in ('1', '2')):
+            return
+        if key == 'left mouse down':
+            self.ates()
+        elif key == 'r':
+            self.doldur()
+        elif key == 'v':
+            self.bicakla()
+        elif key in ('1', '2', '3', '4'):
+            self.sec(int(key) - 1)
+        elif key == 'h':
+            self.can_al()
+        elif key == 'n' and self.mola > 0:
+            self.mola = .01
+
+
+class Duraklat(Entity):
+    """Oyun dururken de ESC tuşunu dinler."""
+    def __init__(self):
+        super().__init__(ignore_paused=True)
+        self.yazi = Text('DURAKLATILDI\nDevam: ESC   Çıkış: Q', origin=(0, 0), scale=2,
+                         enabled=False, ignore_paused=True)
+
+    def input(self, key):
+        if key == 'escape':
+            application.paused = not application.paused
+            self.yazi.enabled = application.paused
+            mouse.locked = not application.paused
+        elif key == 'q' and application.paused:
+            application.quit()
+
+
+oyun = Oyun()
+Duraklat()
+oyun.menu()
+app.run()
