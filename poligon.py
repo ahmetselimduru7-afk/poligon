@@ -1191,3 +1191,4 @@ class Duraklat(Entity):
 oyun = Oyun()
 Duraklat()
 oyun.menu()
+app.run()
