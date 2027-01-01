@@ -5,8 +5,10 @@ Kurulum:  pip install ursina
 """
 import math
 import random
+from copy import deepcopy
 from pathlib import Path
 
+from panda3d.core import loadPrcFileData
 from ursina import *
 from ursina.prefabs.first_person_controller import FirstPersonController
 from ursina.shaders import unlit_shader
@@ -16,7 +18,9 @@ try:
 except ImportError:
     ursfx = None
 
-app = Ursina(title='Poligon', borderless=False, development_mode=False, vsync=True)
+# FPS ayarları: ekran yenileme kilidi ve kenar yumuşatma kapalı
+loadPrcFileData('', 'sync-video 0\nframebuffer-multisample 0\nmultisamples 0')
+app = Ursina(title='Poligon', borderless=False, development_mode=False, vsync=False)
 window.exit_button.visible = False
 
 SKOR_DOSYASI = Path(__file__).with_name('rekor_dalga.txt')
@@ -311,28 +315,71 @@ durum_yazi = Text(position=window.top_left + Vec2(.02, -.02), scale=1.5)
 dalga_yazi = Text(position=(0, .46), origin=(0, 0), scale=2)
 mermi_yazi = Text(position=window.bottom_right + Vec2(-.48, .1), scale=1.6)
 dukkan_yazi = Text(position=window.bottom_left + Vec2(.02, .26), scale=1)
+fps_yazi = Text(position=window.top_right + Vec2(-.16, -.02), scale=1.1)
 orta_yazi = Text(position=(0, .2), origin=(0, 0), scale=2)
 kirmizi = Entity(parent=camera.ui, model='quad', scale=(2, 1), color=color.rgba(1, 0, 0, 0), z=1)
 Text('Sol tık: ateş | Sağ tık: nişan | R: doldur | C: eğil | V: karambit | G: bomba | 1-4: silah | H: can | N: dalga | M: menü | ESC: duraklat',
      position=(0, -.47), origin=(0, 0), scale=.8)
 
 
-class Parca(Entity):
-    def __init__(self, pos, renk_):
-        super().__init__(model='cube', position=pos, scale=random.uniform(.06, .18), color=renk_)
-        self.v = Vec3(random.uniform(-4, 4), random.uniform(0, 6), random.uniform(-4, 1))
-        destroy(self, delay=.7)
+class _Parcacik(Entity):
+    def __init__(self):
+        super().__init__(model='cube', enabled=False)
 
     def update(self):
-        self.v.y -= 15 * time.dt
-        self.position += self.v * time.dt
-        self.rotation_y += 400 * time.dt
+        dt = time.dt
+        self.omur -= dt
+        if self.omur <= 0:
+            self.enabled = False
+            return
+        self.v.y -= 15 * dt
+        self.position += self.v * dt
+        self.rotation_y += 400 * dt
+
+
+# parçacıklar baştan bir kere yaratılır, sonra tekrar tekrar kullanılır
+parca_havuzu = [_Parcacik() for _ in range(90)]
+parca_sirasi = 0
+
+
+def Parca(pos, renk_):
+    global parca_sirasi
+    p = parca_havuzu[parca_sirasi]
+    parca_sirasi = (parca_sirasi + 1) % len(parca_havuzu)
+    p.position, p.color, p.scale = pos, renk_, random.uniform(.06, .18)
+    p.v = Vec3(random.uniform(-4, 4), random.uniform(0, 6), random.uniform(-4, 1))
+    p.omur = .7
+    p.enabled = True
+
+
+class _UcanYazi(Entity):
+    def __init__(self):
+        super().__init__()
+        self.yazi = Text(origin=(0, 0), scale=1.8, enabled=False)
+        self.kalan = 0
+
+    def update(self):
+        if self.kalan <= 0:
+            return
+        self.kalan -= time.dt
+        self.yazi.y = min(.18, self.yazi.y + .2 * time.dt)
+        if self.kalan <= 0:
+            self.yazi.enabled = False
+
+
+ucan_yazilar = [_UcanYazi() for _ in range(6)]
+ucan_sira = 0
 
 
 def yazi_ucur(metin, renk_):
-    t = Text(metin, position=(random.uniform(-.05, .05), .05), origin=(0, 0), scale=1.8, color=renk_)
-    t.animate_y(.18, duration=.6)
-    destroy(t, delay=.65)
+    global ucan_sira
+    u = ucan_yazilar[ucan_sira]
+    ucan_sira = (ucan_sira + 1) % len(ucan_yazilar)
+    yaz(u.yazi, metin)
+    u.yazi.position = (random.uniform(-.05, .05), .05)
+    u.yazi.color = renk_
+    u.yazi.enabled = True
+    u.kalan = .65
 
 
 # ---------------- ZOMBİ (Blender modelinin Ursina uyarlaması) ----------------
@@ -342,8 +389,14 @@ YUZLER = [((0, 0, -1), (1, 0, 0), (0, 1, 0), 1.0), ((0, 0, 1), (1, 0, 0), (0, 1,
           ((0, 1, 0), (1, 0, 0), (0, 0, 1), 1.12), ((0, -1, 0), (1, 0, 0), (0, 0, 1), .55)]
 
 
+model_deposu = {}
+
+
 def birlestir(ebeveyn, kutular):
     """Bir eklemdeki tüm kutuları tek çizimde toplar (FPS için)."""
+    anahtar = str(kutular)
+    if anahtar in model_deposu:
+        return Entity(parent=ebeveyn, model=deepcopy(model_deposu[anahtar]), double_sided=True)
     kose, ucgen, renkler = [], [], []
     for kod, olcek, pos in kutular:
         ana = renk(kod)
@@ -354,8 +407,8 @@ def birlestir(ebeveyn, kutular):
                 kose.append(Vec3(*[pos[k] + (n[k] + a * u[k] + b * v[k]) * o[k] / 2 for k in range(3)]))
                 renkler.append(color.rgba(min(ana[0] * ton, 1), min(ana[1] * ton, 1), min(ana[2] * ton, 1), 1))
             ucgen += [i, i + 1, i + 2, i, i + 2, i + 3]
-    return Entity(parent=ebeveyn, model=Mesh(vertices=kose, triangles=ucgen, colors=renkler),
-                  double_sided=True)
+    model_deposu[anahtar] = Mesh(vertices=kose, triangles=ucgen, colors=renkler)
+    return Entity(parent=ebeveyn, model=deepcopy(model_deposu[anahtar]), double_sided=True)
 
 
 def poz(govde=0, don=0, kafa=0, sag=0, sag_on=0, sol=0, sol_on=0):
@@ -457,7 +510,10 @@ class Zombi(Entity):
                               (BOT, (.15, .11, .26), (0, -.89, -.05))])
             setattr(self, 'kalca_r' if yon < 0 else 'kalca_l', kalca)
 
-        self.durum, self.t, self.adim = 'yuru', 0, 0
+        self.durum, self.t, self.adim = 'cik', 0, 0
+        self.cikis_suresi = 2.8 if tur == 'patron' else 1.3
+        self.toprak = 0
+        self.y = -1.9 * boy
         self.olaylar = set()
         self.uygula(BEKLE, BEKLE, 0)
 
@@ -490,7 +546,26 @@ class Zombi(Entity):
         fark = Vec3(player.x - self.x, 0, player.z - self.z)
         mesafe = fark.length()
         self.rotation_y = math.degrees(math.atan2(-fark.x, -fark.z))
-        if self.durum == 'yuru':
+        if self.durum == 'cik':
+            k = clamp(self.t / self.cikis_suresi, 0, 1)
+            self.y = -1.9 * self.boy * (1 - k) ** 2
+            kivranma = math.sin(self.t * 14) * (1 - k)
+            self.omuz_r.rotation_x = 160 - 150 * k * k + kivranma * 30     # kollar havada
+            self.omuz_l.rotation_x = 160 - 95 * k * k - kivranma * 30
+            self.govde.rotation_z = kivranma * 14
+            self.toprak -= time.dt
+            if self.toprak <= 0:
+                self.toprak = .18
+                for _ in range(3):
+                    Parca(Vec3(self.x + random.uniform(-.4, .4), .1, self.z + random.uniform(-.4, .4)),
+                          renk('#5a3d22'))
+            if k >= 1:
+                self.y = 0
+                self.govde.rotation_z = 0
+                if self.tur == 'patron':
+                    anim.sarsinti_baslat(.5, .3)
+                self.gec('yuru')
+        elif self.durum == 'yuru':
             self.adim += time.dt * self.hiz * 2.2
             s = math.sin(self.adim)
             self.kalca_l.rotation_x = s * 30
@@ -549,6 +624,8 @@ class Zombi(Entity):
         oyun.les_kombosu()
         if random.random() < .22:
             oyun.ganimetler.append(Ganimet(self.position))
+        if oyun.vurus_tipi == 'kafa' and not buyuk:
+            UcanKafa(self.kafa)
         self.kaldir()
 
     def kaldir(self):
@@ -670,6 +747,57 @@ class Ganimet(Entity):
 variller = [Varil(x, z) for x, z in [(-8, 12), (7, 15), (-2, 24), (3, 25), (11, 27)]]
 
 
+# ---------------- SİNEMATİK ANİMASYONLAR ----------------
+class UcanKafa(Entity):
+    """Kafadan vurulan zombinin kafası dönerek fırlar ve sekerek düşer."""
+    def __init__(self, kafa):
+        super().__init__()
+        self.kafa = kafa
+        kafa.world_parent = scene
+        yon = Vec3(camera.forward.x, 0, camera.forward.z).normalized()
+        self.v = yon * random.uniform(3, 6) + Vec3(random.uniform(-2, 2), random.uniform(5, 7), 0)
+        self.omur = 2.2
+
+    def update(self):
+        dt = min(time.dt, .05)
+        self.v.y -= 16 * dt
+        self.kafa.position += self.v * dt
+        self.kafa.rotation_x += 620 * dt
+        self.kafa.rotation_z += 280 * dt
+        if self.kafa.y < .1:
+            self.kafa.y = .1
+            self.v = Vec3(self.v.x * .6, abs(self.v.y) * .4, self.v.z * .6)
+        self.omur -= dt
+        if self.omur <= 0:
+            destroy(self.kafa)
+            destroy(self)
+
+
+seritler = [Entity(parent=camera.ui, model='quad', color=color.black, scale=(2.2, .13), y=y, z=.5,
+                   enabled=False) for y in (.57, -.57)]
+patron_yazi = Text(position=(0, .2), origin=(0, 0), scale=3.5, color=color.red, enabled=False)
+
+
+def sinematik_bitir():
+    for e in seritler + [patron_yazi]:
+        e.enabled = False
+
+
+def patron_girisi():
+    for e, disari in zip(seritler, (.57, -.57)):
+        e.enabled = True
+        e.y = disari
+        e.animate_y(disari * .79, duration=.4, curve=curve.out_back)
+    patron_yazi.enabled = True
+    patron_yazi.text = 'PATRON GELİYOR'
+    patron_yazi.scale = 10
+    patron_yazi.animate_scale(3.5, duration=.35, curve=curve.in_expo)
+    oyun.sinematik_kalan = 3.0
+    anim.sarsinti_baslat(1.2, .12)
+    if ursfx:
+        ursfx([(0, 0), (.2, .8), (.5, .6), (.9, .3), (1.4, 0)], volume=.8, wave='noise', pitch=-30, speed=1)
+
+
 # ---------------- OYUN MANTIĞI ----------------
 def dalga_listesi(n):
     havuz = ['normal'] * 5
@@ -688,6 +816,8 @@ class Oyun(Entity):
         self.zombiler = []
         self.bombalar, self.ganimetler = [], []
         self.bomba = 0
+        self.fps_sure = self.fps_kare = 0
+        self.sinematik_kalan = 0
         self.rekor = rekor_oku()
         self.ses_kalan = 0
         self.seri = self.seri_kalan = self.duyuru_kalan = 0
@@ -698,6 +828,8 @@ class Oyun(Entity):
         self.mod = 'dalga'
 
     def sahayi_temizle(self):
+        self.sinematik_kalan = 0
+        sinematik_bitir()
         for e in self.bombalar + self.ganimetler:
             destroy(e)
         self.bombalar.clear()
@@ -788,8 +920,17 @@ class Oyun(Entity):
             self.bitir()
 
     def update(self):
+        self.fps_sure += time.dt
+        self.fps_kare += 1
+        if self.fps_sure >= .5:
+            yaz(fps_yazi, f'FPS: {round(self.fps_kare / self.fps_sure)}')
+            self.fps_sure = self.fps_kare = 0
         animasyon_guncelle()
         aksiyon_guncelle()
+        if self.sinematik_kalan > 0:
+            self.sinematik_kalan -= time.dt
+            if self.sinematik_kalan <= 0 or self.bitti:
+                sinematik_bitir()
         duyuru.enabled = not self.bitti and self.duyuru_kalan > 0
         if not self.bitti:
             self.duyuru_kalan = max(0, self.duyuru_kalan - time.dt)
@@ -846,6 +987,8 @@ class Oyun(Entity):
             self.cikis -= time.dt
             if self.sira and self.cikis <= 0 and len(self.zombiler) < (6 if self.mod == 'siper' else 10):
                 self.zombiler.append(Zombi(self.sira.pop(), self.dalga))
+                if self.zombiler[-1].tur == 'patron':
+                    patron_girisi()
                 self.cikis = max(.4, 1.8 - self.dalga * .1)
             if not self.sira and not self.zombiler:
                 self.para += 100 * self.dalga
@@ -1048,4 +1191,3 @@ class Duraklat(Entity):
 oyun = Oyun()
 Duraklat()
 oyun.menu()
-app.run()
