@@ -313,7 +313,7 @@ mermi_yazi = Text(position=window.bottom_right + Vec2(-.48, .1), scale=1.6)
 dukkan_yazi = Text(position=window.bottom_left + Vec2(.02, .26), scale=1)
 orta_yazi = Text(position=(0, .2), origin=(0, 0), scale=2)
 kirmizi = Entity(parent=camera.ui, model='quad', scale=(2, 1), color=color.rgba(1, 0, 0, 0), z=1)
-Text('Sol tık: ateş | Sağ tık: nişan | R: doldur | C: eğil | V: karambit | 1-4: silah | H: can | N: dalga | M: menü | ESC: duraklat',
+Text('Sol tık: ateş | Sağ tık: nişan | R: doldur | C: eğil | V: karambit | G: bomba | 1-4: silah | H: can | N: dalga | M: menü | ESC: duraklat',
      position=(0, -.47), origin=(0, 0), scale=.8)
 
 
@@ -547,6 +547,8 @@ class Zombi(Entity):
             anim.sarsinti_baslat(.4, .25)
         suzulen(f'+{self.odul}$', self.position + Vec3(0, 2 * self.boy, 0), color.lime)
         oyun.les_kombosu()
+        if random.random() < .22:
+            oyun.ganimetler.append(Ganimet(self.position))
         self.kaldir()
 
     def kaldir(self):
@@ -558,6 +560,114 @@ class Zombi(Entity):
         if self in oyun.zombiler:
             oyun.zombiler.remove(self)
         destroy(self, delay=1.6)
+
+
+# ---------------- BOMBA, VARİL, GANİMET ----------------
+def patlat(nokta, guc=12, yaricap=6):
+    anim.patlama_olustur(nokta[0], nokta[1], nokta[2], 40)
+    anim.sarsinti_baslat(.45, .25)
+    if ursfx:
+        ursfx([(0, 1), (.08, .8), (.2, .5), (.35, .2), (.5, 0)], volume=.8, wave='noise', pitch=-24, speed=1.2)
+    top = Entity(model='sphere', position=nokta, scale=.5, color=renk('#ff9f1c'))
+    top.animate_scale(yaricap, duration=.18)
+    destroy(top, delay=.2)
+    for z in oyun.zombiler[:]:
+        if distance(z.world_position + Vec3(0, z.boy, 0), nokta) <= yaricap:
+            oyun.vurus_tipi = 'mermi'
+            z.hasar(guc, z.world_position + Vec3(0, 1.3 * z.boy, 0))
+    if distance(player.position + Vec3(0, 1, 0), nokta) < yaricap * .6:
+        oyun.hasar_al(15)
+    for v in variller:                    # zincirleme patlama
+        if v.enabled and not v.yaniyor and distance(v.position, nokta) <= yaricap:
+            v.atesle()
+
+
+class Varil(Entity):
+    def __init__(self, x, z):
+        super().__init__(model='cube', position=(x, .7, z), scale=(.9, 1.4, .9), color=renk('#c62828'))
+        self.collider = BoxCollider(self, size=Vec3(1, 1, 1))
+        for y in (-.25, .25):
+            Entity(parent=self, model='cube', scale=(1.04, .1, 1.04), y=y, color=renk('#ffd21f'))
+        self.yaniyor = False
+
+    def atesle(self):
+        if not self.yaniyor:
+            self.yaniyor = True
+            self.kalan = .15
+
+    def yenile(self):
+        self.yaniyor = False
+        self.enabled = True
+
+    def update(self):
+        if self.yaniyor and not oyun.bitti:
+            self.kalan -= time.dt
+            if self.kalan <= 0:
+                self.enabled = False
+                patlat(self.position)
+
+
+class Bomba(Entity):
+    def __init__(self):
+        super().__init__(model='sphere', scale=.3, color=renk('#35502f'),
+                         position=camera.world_position + camera.forward * .8)
+        self.v = camera.forward * 17 + Vec3(0, 4, 0)
+        self.fitil = 1.5
+
+    def update(self):
+        if oyun.bitti:
+            return
+        dt = min(time.dt, .05)
+        self.v.y -= 16 * dt
+        adim = self.v * dt
+        engel = raycast(self.position, adim.normalized(), distance=adim.length() + .15, ignore=(self, player))
+        if engel.hit and not getattr(engel.entity, 'zombi', None):
+            self.v = Vec3(-self.v.x * .3, abs(self.v.y) * .3, -self.v.z * .3)
+        else:
+            self.position += adim
+        if self.y < .15:
+            self.y = .15
+            self.v = Vec3(self.v.x * .6, abs(self.v.y) * .35, self.v.z * .6)
+        self.x, self.z = clamp(self.x, -16, 16), clamp(self.z, -10, 39)
+        self.fitil -= dt
+        if self.fitil <= 0:
+            oyun.bombalar.remove(self)
+            nokta = Vec3(*self.position)   # silmeden önce konumu al
+            destroy(self)
+            patlat(nokta)
+
+
+class Ganimet(Entity):
+    TURLER = {'can': '#3ddc5a', 'bomba': '#35502f', 'para': '#ffd21f'}
+
+    def __init__(self, konum):
+        self.tur = random.choice(list(self.TURLER))
+        super().__init__(model='cube', position=(konum[0], .6, konum[2]), scale=.5,
+                         color=renk(self.TURLER[self.tur]))
+        self.omur = 20
+
+    def update(self):
+        if oyun.bitti:
+            return
+        self.rotation_y += 120 * time.dt
+        self.omur -= time.dt
+        alindi = distance_xz(self.position, player.position) < 1.6
+        if alindi:
+            if self.tur == 'can':
+                oyun.can = min(100, oyun.can + 25)
+                yazi_ucur('+25 CAN', color.lime)
+            elif self.tur == 'bomba':
+                oyun.bomba += 1
+                yazi_ucur('+1 BOMBA', color.white)
+            else:
+                oyun.para += 150
+                yazi_ucur('+150$', color.yellow)
+        if alindi or self.omur <= 0:
+            oyun.ganimetler.remove(self)
+            destroy(self)
+
+
+variller = [Varil(x, z) for x, z in [(-8, 12), (7, 15), (-2, 24), (3, 25), (11, 27)]]
 
 
 # ---------------- OYUN MANTIĞI ----------------
@@ -576,6 +686,8 @@ class Oyun(Entity):
     def __init__(self):
         super().__init__()
         self.zombiler = []
+        self.bombalar, self.ganimetler = [], []
+        self.bomba = 0
         self.rekor = rekor_oku()
         self.ses_kalan = 0
         self.seri = self.seri_kalan = self.duyuru_kalan = 0
@@ -585,7 +697,23 @@ class Oyun(Entity):
         self.bitti = True
         self.mod = 'dalga'
 
+    def sahayi_temizle(self):
+        for e in self.bombalar + self.ganimetler:
+            destroy(e)
+        self.bombalar.clear()
+        self.ganimetler.clear()
+        for v in variller:
+            v.yenile()
+
+    def bomba_at(self):
+        if self.bomba > 0:
+            self.bomba -= 1
+            self.bombalar.append(Bomba())
+        else:
+            yazi_ucur('BOMBA YOK', color.orange)
+
     def menu(self):
+        self.sahayi_temizle()
         self.bitti = True
         animasyon_sifirla()
         aksiyon_sifirla()
@@ -613,6 +741,8 @@ class Oyun(Entity):
         self.kusan(0)
         self.sira = []
         self.mola, self.cikis = 4, 0
+        self.sahayi_temizle()
+        self.bomba = 3
         aksiyon_sifirla()
         self.seri = self.kafa_seri = self.bicak_seri = 0
         self.seri_kalan = self.duyuru_kalan = 0
@@ -703,6 +833,8 @@ class Oyun(Entity):
             yaz(dalga_yazi, f'DALGA {self.dalga + 1} GELİYOR: {int(self.mola) + 1}')
             if self.mola <= 0:
                 self.dalga += 1
+                for v in variller:
+                    v.yenile()
                 anim.dalga_gecisi_tetikle(self.dalga)
                 banner.text = f'DALGA {self.dalga}'
                 self.sira = dalga_listesi(self.dalga)
@@ -719,8 +851,9 @@ class Oyun(Entity):
                 self.para += 100 * self.dalga
                 yazi_ucur(f'DALGA TEMİZ! +{100 * self.dalga}$', color.yellow)
                 self.mola = 10
+                self.bomba += 1
 
-        yaz(durum_yazi, f'CAN: {self.can}\nPARA: {self.para}$\nLEŞ: {self.oldurulen}\nREKOR DALGA: {self.rekor}')
+        yaz(durum_yazi, f'CAN: {self.can}\nPARA: {self.para}$\nLEŞ: {self.oldurulen}\nBOMBA [G]: {self.bomba}\nREKOR DALGA: {self.rekor}')
         durum = 'DOLDURULUYOR' if self.dolduruyor else f'{self.mermiler[self.secili]}/{w[3]}'
         yaz(mermi_yazi, f'{w[0]}: {durum}')
         satirlar = ['DÜKKAN']
@@ -836,6 +969,9 @@ class Oyun(Entity):
             v = raycast(camera.world_position, yon.normalized(), distance=100, ignore=(player,))
             if not v.hit:
                 continue
+            if isinstance(v.entity, Varil):
+                v.entity.atesle()
+                continue
             z = getattr(v.entity, 'zombi', None)
             if z is None:
                 Parca(v.world_point, renk('#c9b79c'))
@@ -881,6 +1017,8 @@ class Oyun(Entity):
             self.ates()
         elif key == 'r':
             self.doldur()
+        elif key == 'g':
+            self.bomba_at()
         elif key == 'v':
             self.bicakla()
         elif key in ('1', '2', '3', '4'):
