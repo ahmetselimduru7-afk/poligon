@@ -160,6 +160,84 @@ def animasyon_sifirla():
     anim.sarsinti_suresi = anim.dalga_banner_timer = 0.0
 
 
+# ---------------- AKSİYON ANİMASYONU ----------------
+class AksiyonAnimasyon:
+    def __init__(self):
+        self.yuzer_yazilar = []
+        self.geri_tepme = 0.0
+        self.zaman = 0.0
+
+    def yazi_ekle(self, metin, x, y, z, sure=1.0):
+        """Ekranda veya 3D uzayda yukarı doğru süzülüp kaybolan skor/hasar yazısı."""
+        self.yuzer_yazilar.append({
+            "metin": metin,
+            "pos": [x, y, z],
+            "omur": sure,
+            "max_omur": sure
+        })
+
+    def geri_tepme_tetikle(self, siddet=0.18):
+        """Ateş etme veya vuruş anında anlık geri tepme başlatır."""
+        self.geri_tepme = siddet
+
+    def guncelle(self, dt):
+        self.zaman += dt
+
+        # Geri tepmeyi yumuşakça sıfıra döndür (sönümleme)
+        self.geri_tepme *= math.exp(-12.0 * dt)
+        if self.geri_tepme < 0.001:
+            self.geri_tepme = 0.0
+
+        # Yüzen yazıları yukarı taşı ve şeffaflığını (alpha) hesapla
+        for yazi in self.yuzer_yazilar[:]:
+            yazi["pos"][1] += 1.5 * dt  # Yukarı yükselme hızı
+            yazi["omur"] -= dt
+            yazi["alpha"] = max(0.0, yazi["omur"] / yazi["max_omur"])
+            if yazi["omur"] <= 0:
+                self.yuzer_yazilar.remove(yazi)
+
+        # Oyuncuya/kameraya uygulanacak Z ekseni ofseti ve hafif nefes alma efekti
+        nefes = math.sin(self.zaman * 2.5) * 0.02
+        return self.geri_tepme, nefes
+
+aksiyon = AksiyonAnimasyon()
+yazi_havuzu = [Text(parent=scene, origin=(0, 0), scale=12, billboard=True, enabled=False) for _ in range(14)]
+kombo_yazi = Text(position=(0, .36), origin=(0, 0), scale=1.8, color=color.orange)
+duyuru = Text(position=(0, .1), origin=(0, 0), scale=1.7, color=color.orange, enabled=False)
+GERI_TEPME = [.14, .32, .08, .4]      # tabanca, pompalı, makineli, keskin
+KOMBO_SURE = 3.5
+
+
+def suzulen(metin, nokta, renk_):
+    aksiyon.yazi_ekle(metin, nokta[0], nokta[1], nokta[2], .9)
+    aksiyon.yuzer_yazilar[-1]['renk'] = renk_
+    del aksiyon.yuzer_yazilar[:-len(yazi_havuzu)]
+
+
+def aksiyon_guncelle():
+    tepme, nefes = aksiyon.guncelle(min(time.dt, .05))
+    tutucu.z = -tepme
+    tutucu.y = nefes * .6
+    camera.rotation_x = -tepme * 9
+    for i, t in enumerate(yazi_havuzu):
+        t.enabled = i < len(aksiyon.yuzer_yazilar)
+        if t.enabled:
+            y = aksiyon.yuzer_yazilar[i]
+            yaz(t, y['metin'])
+            t.position = Vec3(*y['pos'])
+            r = y['renk']
+            t.color = color.rgba(r[0], r[1], r[2], y.get('alpha', 1))
+
+
+def aksiyon_sifirla():
+    aksiyon.yuzer_yazilar.clear()
+    aksiyon.geri_tepme = 0.0
+    camera.rotation_x = 0
+    for t in yazi_havuzu:
+        t.enabled = False
+    kombo_yazi.enabled = duyuru.enabled = False
+
+
 # ---------------- OYUNCU ve SİLAHLAR ----------------
 player = FirstPersonController(position=(0, 0, 0), speed=7)
 player.gravity = 0                # düşme yok: haritanın altına geçilemez
@@ -191,7 +269,8 @@ MODELLER = [
      ((.09, .09, .4), (0, .16, 0), '#111114'), ((.12, .2, .35), (0, -.07, -.45), '#6b4a2a')],
 ]
 
-silah = Entity(parent=camera, position=(.45, -.4, .9))
+tutucu = Entity(parent=camera)                  # geri tepme + nefes
+silah = Entity(parent=tutucu, position=(.45, -.4, .9))
 gorunumler = []
 for parcalar in MODELLER:
     g = Entity(parent=silah)
@@ -457,6 +536,7 @@ class Zombi(Entity):
             Parca(nokta, renk('#a01010'))
         ses('vur')
         self.can -= miktar
+        suzulen(f'-{miktar}', nokta, color.yellow if oyun.vurus_tipi == 'kafa' else color.white)
         if self.can > 0:
             return
         oyun.para += self.odul
@@ -465,7 +545,8 @@ class Zombi(Entity):
         anim.patlama_olustur(self.x, 1.1 * self.boy, self.z, 36 if buyuk else 14)
         if buyuk:
             anim.sarsinti_baslat(.4, .25)
-        yazi_ucur(f'+{self.odul}$', color.lime)
+        suzulen(f'+{self.odul}$', self.position + Vec3(0, 2 * self.boy, 0), color.lime)
+        oyun.les_kombosu()
         self.kaldir()
 
     def kaldir(self):
@@ -497,6 +578,7 @@ class Oyun(Entity):
         self.zombiler = []
         self.rekor = rekor_oku()
         self.ses_kalan = 0
+        self.seri = self.seri_kalan = self.duyuru_kalan = 0
         self.bicak_t = 0
         self.bicak_vurdu = True
         self.no = 0
@@ -506,6 +588,7 @@ class Oyun(Entity):
     def menu(self):
         self.bitti = True
         animasyon_sifirla()
+        aksiyon_sifirla()
         for z in self.zombiler[:]:
             z.kaldir()
         for yazi in (durum_yazi, dalga_yazi, mermi_yazi, dukkan_yazi):
@@ -530,6 +613,10 @@ class Oyun(Entity):
         self.kusan(0)
         self.sira = []
         self.mola, self.cikis = 4, 0
+        aksiyon_sifirla()
+        self.seri = self.kafa_seri = self.bicak_seri = 0
+        self.seri_kalan = self.duyuru_kalan = 0
+        self.vurus_tipi = 'mermi'
         self.bicak_t = 0
         bicak.enabled = False
         self.bitti = False
@@ -572,6 +659,14 @@ class Oyun(Entity):
 
     def update(self):
         animasyon_guncelle()
+        aksiyon_guncelle()
+        duyuru.enabled = not self.bitti and self.duyuru_kalan > 0
+        if not self.bitti:
+            self.duyuru_kalan = max(0, self.duyuru_kalan - time.dt)
+            self.seri_kalan = max(0, self.seri_kalan - time.dt)
+        kombo_yazi.enabled = not self.bitti and self.seri_kalan > 0 and self.seri >= 2
+        if kombo_yazi.enabled:
+            yaz(kombo_yazi, f'KOMBO x{self.seri}  ' + '|' * int(self.seri_kalan * 4 + 1))
         if kirmizi.alpha > 0:
             kirmizi.alpha = max(0, kirmizi.alpha - time.dt)
         # harita sınırı: ne olursa olsun içeride kal
@@ -647,6 +742,28 @@ class Oyun(Entity):
             self.mermiler[self.secili] = SILAHLAR[self.secili][3]
             self.dolduruyor = False
 
+    def les_kombosu(self):
+        self.seri = self.seri + 1 if self.seri_kalan > 0 else 1
+        self.seri_kalan = KOMBO_SURE
+        self.kafa_seri = self.kafa_seri + 1 if self.vurus_tipi == 'kafa' else 0
+        self.bicak_seri = self.bicak_seri + 1 if self.vurus_tipi == 'bicak' else 0
+        odul, adlar = 0, []
+        if self.seri >= 2:
+            ad, para = {2: ('ÇİFT LEŞ', 50), 3: ('ÜÇLÜ LEŞ', 100)}.get(self.seri, ('KATLİAM', 200))
+            adlar.append(ad)
+            odul += para
+        if self.kafa_seri and self.kafa_seri % 3 == 0:
+            adlar.append('KESKİN GÖZ')
+            odul += 150
+        if self.bicak_seri and self.bicak_seri % 3 == 0:
+            adlar.append('KASAP (+20 can)')
+            odul += 200
+            self.can = min(100, self.can + 20)
+        if odul:
+            self.para += odul
+            duyuru.text = f'{" + ".join(adlar)}  +{odul}$'   # eskisinin yerine yazılır
+            self.duyuru_kalan = 1.2
+
     def bicakla(self):
         if self.bicak_t > 0:
             return
@@ -686,6 +803,7 @@ class Oyun(Entity):
         nokta = z.world_position + Vec3(0, 1.3 * z.boy, 0)
         for _ in range(10):
             Parca(nokta, renk('#c01515'))
+        self.vurus_tipi = 'bicak'
         z.hasar(8, nokta)                 # tank ve patron birden fazla kesik ister
         if z.olu:
             self.para += 50
@@ -709,7 +827,7 @@ class Oyun(Entity):
             ses('ates')
         alev.enabled = True
         invoke(setattr, alev, 'enabled', False, delay=.05)
-        silah.z -= .18
+        aksiyon.geri_tepme_tetikle(GERI_TEPME[self.secili])
         silah.rotation_x = -12
 
         vurulanlar = {}
@@ -730,6 +848,7 @@ class Oyun(Entity):
                 yazi_ucur('KAFADAN!', color.yellow)
                 if self.mod == 'siper' and z.tur == 'silahli':
                     miktar = max(miktar, z.can)      # siper modunda tek atış
+            self.vurus_tipi = 'kafa' if kafadan else 'mermi'
             z.hasar(miktar, nokta)
 
     def bitir(self):
